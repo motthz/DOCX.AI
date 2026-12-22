@@ -1010,6 +1010,9 @@ class ModernTheme:
                     padding=(2, 2))
 
         # Notebook (tabs)
+        # apply_theme() crea un'istanza per finestra senza dirle il tema: conta quello dell'app
+        from .design import effective_mode
+        dark = effective_mode() == "dark"
         s.configure("TNotebook",
                     background=c["slate_100"],
                     bordercolor=c["slate_200"], lightcolor=c["slate_200"], darkcolor=c["slate_200"],
@@ -1028,7 +1031,7 @@ class ModernTheme:
                           ("disabled", c["slate_100"])],
               lightcolor=[("selected", c["white"]), ("", c["slate_100"])],
               bordercolor=[("selected", c["slate_300"]), ("", c["slate_200"])],
-              foreground=[("selected", c["primary_400" if self.theme_name == "dark" else "primary_600"]),
+              foreground=[("selected", c["primary_400" if dark else "primary_600"]),
                           ("active", c["slate_800"])])
 
         s.configure("TNotebook.Tab.selected",
