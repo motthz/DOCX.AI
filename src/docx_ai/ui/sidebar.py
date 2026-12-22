@@ -167,6 +167,7 @@ class Sidebar(ctk.CTkFrame):
                 pass
         if sel in self._rows:
             self.after(80, self._show_selected)
+            self.after(400, self._show_selected)  # un modulo nuovo allunga l'elenco: misure definitive solo dopo
 
     def _show_selected(self) -> None:
         """Il modulo selezionato resta visibile per intero (elenco lungo, scelto da un'altra pagina)."""

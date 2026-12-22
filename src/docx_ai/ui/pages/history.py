@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 import customtkinter as ctk
 
 from ...numformat import format_when
-from ..design import C, FONT_FAMILY, col
+from ..design import C, FONT_FAMILY, col, font
 from ..i18n import t
 from ..widgets import Card, EmptyState, button, label
 
@@ -52,18 +52,19 @@ class HistoryPage(ctk.CTkFrame):
         self.status.set(t("Tutti"))
         self.status.pack(side="right")
         self.query.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        self.module = ctk.CTkOptionMenu(f, values=[t("Tutti i moduli")], height=30,
+        self.module = ctk.CTkOptionMenu(f, values=[t("Tutti i moduli")], height=30, width=134,
                                         command=lambda v: (self._fill_fields(), self.reload()))
         self.module.grid(row=1, column=0, sticky="ew", pady=(8, 0), padx=(0, 6))
-        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=t("Dal gg/mm/aaaa"), width=128)
+        since = t("Dal gg/mm/aaaa")  # in inglese e' piu' lungo: larghezza misurata sul testo
+        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=since, width=max(112, font("body").measure(since) + 20))
         self.date_from.grid(row=1, column=1, sticky="ew", pady=(8, 0), padx=(0, 6))
         self.date_to = ctk.CTkEntry(f, height=30, placeholder_text=t("Al gg/mm/aaaa"), width=110)
         self.date_to.grid(row=1, column=2, sticky="ew", pady=(8, 0), padx=(0, 6))
         # filtro generico su un campo del modulo (es. "cliente", "tecnico", "importo"...)
-        self.field_menu = ctk.CTkOptionMenu(f, values=[t("Qualsiasi campo")], height=30, width=140,
+        self.field_menu = ctk.CTkOptionMenu(f, values=[t("Qualsiasi campo")], height=30, width=150,
                                             command=lambda v: self.reload())
         self.field_menu.grid(row=1, column=3, sticky="ew", pady=(8, 0), padx=(0, 6))
-        self.field_value = ctk.CTkEntry(f, height=30, placeholder_text=t("Valore"), width=90)
+        self.field_value = ctk.CTkEntry(f, height=30, placeholder_text=t("Valore"), width=76)
         self.field_value.grid(row=1, column=4, sticky="ew", pady=(8, 0), padx=(0, 6))
         button(f, t("Azzera"), self.clear_filters, kind="ghost", height=30).grid(row=1, column=5, pady=(8, 0))
         for c in (0, 3, 4):
