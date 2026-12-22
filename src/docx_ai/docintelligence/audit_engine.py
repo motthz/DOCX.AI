@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..config import Config
+from ..ui.i18n import t
 from .ai_service import AIService
 from .document_indexer import Chunk, DocumentIndexer
 from .document_loader import DocumentLoader, LoadedDocument
@@ -50,6 +51,8 @@ _CHECK_REASONS = {
     "firma": "Responsabile e firma sono necessari per la validità del documento.",
 }
 
+_ID_LABELS = {"numero_rapporto": "rapporto", "ticket": "ticket", "lotto": "lotto"}
+
 _DOC_AUDIT_SCHEMA = {
     "type": "object", "additionalProperties": False, "required": ["problemi"],
     "properties": {"problemi": {"type": "array", "maxItems": 3, "items": {
@@ -63,13 +66,13 @@ _DOC_AUDIT_SCHEMA = {
 def _quote_in(quote: str, text: str) -> bool:
     """La frase citata compare nel testo (spazi, maiuscole e punteggiatura a parte)."""
     q = re.sub(r"[^a-z0-9]+", " ", (quote or "").lower()).strip()
-    t = re.sub(r"[^a-z0-9]+", " ", (text or "").lower())
+    body = re.sub(r"[^a-z0-9]+", " ", (text or "").lower())
     if len(q) < 6:
         return False
-    if q in t:
+    if q in body:
         return True
     words = [w for w in q.split() if len(w) >= 3]
-    return bool(words) and sum(w in t.split() for w in words) / len(words) >= 0.8
+    return bool(words) and sum(w in body.split() for w in words) / len(words) >= 0.8
 
 
 IDENTIFIER_PATTERNS: List[Tuple[str, re.Pattern]] = [
@@ -185,10 +188,10 @@ class AuditEngine:
         step = lambda m: progress_cb(m) if progress_cb else None
         folder = Path(folder)
         # 1) Scan documents
-        step("Scansione ricorsiva documenti…")
+        step(t("Scansione ricorsiva documenti…"))
         docs = self.loader.scan_folder(
             folder, recursive=True,
-            progress_cb=lambda i, n, p: step(f"Caricamento {i}/{n}: {p.name}"),
+            progress_cb=lambda i, n, p: step(t("Caricamento {i}/{n}: {p_name}", i=i, n=n, p_name=p.name)),
         )
         report = AuditReport(
             total_documents=len(docs),
@@ -196,7 +199,7 @@ class AuditEngine:
         )
 
         # 2) Index chunks
-        step("Indicizzazione contenuti…")
+        step(t("Indicizzazione contenuti…"))
         all_chunks: List[Chunk] = []
         for d in docs:
             try:
@@ -207,7 +210,7 @@ class AuditEngine:
             except Exception:  # noqa: BLE001
                 pass
         # 3) Extract all identifiers across every document (cross-doc heuristics)
-        step("Ricerca identificatori e collegamenti incrociati…")
+        step(t("Ricerca identificatori e collegamenti incrociati…"))
         identifiers, per_doc_ids, doc_refs_between_docs = (
             self._cross_extract_identifiers(docs, all_chunks)
         )
@@ -217,13 +220,13 @@ class AuditEngine:
         )
         # 4) Controlli deterministici: cronologia, documenti citati, revisioni, scadenze,
         #    codici incoerenti, firme vuote (il modello piccolo non li faceva)
-        step("Controllo di date, riferimenti, revisioni e firme…")
+        step(t("Controllo di date, riferimenti, revisioni e firme…"))
         from .audit_checks import run_checks
         checks = run_checks(docs)
         check_findings = [AuditFinding(
             title=i.title, severity=i.severity, description=i.description, files=list(i.files),
-            locations=list(i.files), evidence=i.evidence, reason=_CHECK_REASONS.get(i.kind, ""),
-            suggestion=i.suggestion, confidence="Possibile criticità") for i in checks]
+            locations=list(i.files), evidence=i.evidence, reason=t(_CHECK_REASONS.get(i.kind, "")),
+            suggestion=i.suggestion, confidence=t("Possibile criticità")) for i in checks]
         for i in checks:
             target = {"cronologia": report.inconsistencies, "codice": report.inconsistencies,
                       "revisione": report.inconsistencies, "riferimento": report.potentially_missing_documents,
@@ -237,7 +240,7 @@ class AuditEngine:
         #    il modello piccolo ripeteva le euristiche o inventava documenti "mancanti")
         ai_findings = self._ai_per_document(docs, extra_user_notes, step, use_mock=use_mock)
 
-        step("Assemblaggio report…")
+        step(t("Assemblaggio report…"))
         names = {d.path.name.lower() for d in docs} | {d.path.stem.lower() for d in docs}
         report.potentially_missing_documents = [
             x for x in dict.fromkeys(report.potentially_missing_documents)
@@ -257,22 +260,21 @@ class AuditEngine:
             sev = f.severity if f.severity in SEVERITY_LEVELS else "MEDIO"
             report.criticalities_by_severity[sev] = report.criticalities_by_severity.get(sev, 0) + 1
         report.summary = (
-            f"Audit di {report.total_documents} documenti. "
-            f"Criticità: "
+            t("Audit di {n} documenti. Criticità: ", n=report.total_documents)
             + ", ".join(
-                f"{sev}={report.criticalities_by_severity.get(sev, 0)}"
+                f"{t(sev)} {report.criticalities_by_severity.get(sev, 0)}"
                 for sev in SEVERITY_LEVELS
             )
             + "."
         )
         report.controls_executed = [
-            "Estrazione testo nativa + OCR ove disponibile",
-            "Cronologia: apertura/chiusura, ordine → intervento → collaudo, ordine → consegna",
-            "Documenti citati ma assenti dal pacchetto e revisioni diverse da quella presente",
-            "Strumenti e documenti usati dopo la scadenza (tarature, offerte, certificati)",
-            "Codici di macchine/strumenti diversi tra documenti collegati",
-            "Firme e responsabili lasciati vuoti",
-            "Analisi AI documento per documento con i modelli da 4B in su (segnalazioni con prova nel testo)",
+            t("Estrazione testo nativa + OCR ove disponibile"),
+            t("Cronologia: apertura/chiusura, ordine → intervento → collaudo, ordine → consegna"),
+            t("Documenti citati ma assenti dal pacchetto e revisioni diverse da quella presente"),
+            t("Strumenti e documenti usati dopo la scadenza (tarature, offerte, certificati)"),
+            t("Codici di macchine/strumenti diversi tra documenti collegati"),
+            t("Firme e responsabili lasciati vuoti"),
+            t("Analisi AI documento per documento con i modelli da 4B in su (segnalazioni con prova nel testo)"),
         ]
         return report, docs
 
@@ -317,7 +319,7 @@ class AuditEngine:
                         key=lambda d: -len(d.full_text or ""))[:10]
         out: List[AuditFinding] = []
         for i, d in enumerate(chosen, 1):
-            step(f"Analisi AI {i}/{len(chosen)}: {d.path.name}")
+            step(t("Analisi AI {i}/{x1}: {x2}", i=i, x1=len(chosen), x2=d.path.name))
             text = (d.full_text or "")[:3000]
             user = (f"DOCUMENTO: {d.path.name}\n{text}\n\nAltri documenti del pacchetto: {others}\n"
                     + (f"Note dell'utente: {notes}\n" if notes else "")
@@ -341,8 +343,8 @@ class AuditEngine:
                 out.append(AuditFinding(
                     title=f"{d.path.name}: {title}"[:160], severity="MEDIO",
                     description=str(item.get("descrizione") or title), files=[d.path.name],
-                    locations=[d.path.name], evidence=ev, reason="Segnalato dall'AI con prova nel testo.",
-                    suggestion="Verifica il punto citato nel documento.", confidence="Da verificare"))
+                    locations=[d.path.name], evidence=ev, reason=t("Segnalato dall'AI con prova nel testo."),
+                    suggestion=t("Verifica il punto citato nel documento."), confidence=t("Da verificare")))
         return out
 
     # --------------------------------------------------------------
@@ -386,7 +388,7 @@ class AuditEngine:
                         continue
                     if needle in text or needle.lower() in text.lower():
                         mentions.setdefault(other.path.name, []).append(
-                            f"menzione di '{needle}'"
+                            t("menzione di '{x}'", x=needle)
                         )
                         break
             cross_refs[d.path.name] = mentions
@@ -412,15 +414,18 @@ class AuditEngine:
             for other_name, where in mentions_dict.items():
                 if other_name not in doc_names:
                     findings.append(AuditFinding(
-                        title=f"Documento citato non trovato: {other_name}",
+                        title=t("Documento citato non trovato: {other_name}", other_name=other_name),
                         severity="MEDIO",
-                        description=f"Il documento {dname} menziona '{other_name}' ma il file non è presente nella cartella.",
+                        description=t("Il documento {dname} menziona '{other_name}' ma il file non è presente nella "
+                                      "cartella.",
+                                      dname=dname, other_name=other_name),
                         files=[dname],
                         locations=[f"{dname}: {', '.join(where[:3])}"],
-                        evidence=f"Menzione: {where[:2]}",
-                        reason="La catena di tracciabilità richiede che i documenti citati siano disponibili.",
-                        suggestion=f"Verificare se '{other_name}' esiste nella cartella o allegarlo al pacchetto.",
-                        confidence="Da verificare",
+                        evidence=f"{', '.join(where[:2])}",
+                        reason=t("La catena di tracciabilità richiede che i documenti citati siano disponibili."),
+                        suggestion=t("Verificare se '{other_name}' esiste nella cartella o allegarlo al pacchetto.",
+                                     other_name=other_name),
+                        confidence=t("Da verificare"),
                     ))
                     report.potentially_missing_documents.append(other_name)
         # 3) Missing required fields per document
@@ -430,41 +435,46 @@ class AuditEngine:
             missing: List[str] = []
             for must_have in ["data"]:
                 if not ids.get(must_have):
-                    missing.append(must_have)
+                    missing.append(t(must_have))
             if missing:
                 findings.append(AuditFinding(
-                    title=f"Dati fondamentali mancanti in {dname}",
+                    title=t("Dati fondamentali mancanti in {dname}", dname=dname),
                     severity="MEDIO",
-                    description=f"Il documento {dname} non mostra alcuni campi tipicamente obbligatori: {', '.join(missing)}.",
+                    description=t("Il documento {dname} non mostra alcuni campi tipicamente obbligatori: {x1}.",
+                                  dname=dname, x1=', '.join(missing)),
                     files=[dname],
                     locations=[f"{dname}: {', '.join(missing)}"],
-                    evidence="Identificatori chiave non rilevati tramite regex.",
-                    reason="Responsabile e data sono generalmente obbligatori per tracciabilità.",
-                    suggestion=f"Verificare che {dname} riporti {', '.join(missing)} in forma leggibile.",
-                    confidence="Informazioni insufficienti",
+                    evidence=t("Nel testo non è stata trovata nessuna data."),
+                    reason=t("Responsabile e data sono generalmente obbligatori per tracciabilità."),
+                    suggestion=t("Verificare che {dname} riporti {x1} in forma leggibile.",
+                                 dname=dname, x1=', '.join(missing)),
+                    confidence=t("Informazioni insufficienti"),
                 ))
-                report.missing_data.append(f"{dname}: manca {', '.join(missing)}")
+                report.missing_data.append(t("{dname}: manca {x1}", dname=dname, x1=', '.join(missing)))
         # 4) Revision conflicts: same codice_documento + rev different
         cod_to_rev: Dict[str, Dict[str, List[str]]] = {}
         for dname, ids in per_doc_ids.items():
             for cod in ids["codice_documento"]:
-                revs = sorted(ids["revisione"]) or ["(nessuna rev)"]
+                revs = sorted(ids["revisione"]) or [t("nessuna")]
                 cod_to_rev.setdefault(cod, {})[dname] = revs
         for cod, docs_map in cod_to_rev.items():
             if len(docs_map) > 1 and len({tuple(r) for r in docs_map.values()}) > 1:
+                rev_list = "; ".join(f"{d} rev. {', '.join(revs)}" for d, revs in docs_map.items())
                 findings.append(AuditFinding(
-                    title=f"Versioni/revisioni incompatibili per documento {cod}",
+                    title=t("Versioni/revisioni incompatibili per documento {cod}", cod=cod),
                     severity="ALTO",
                     files=list(docs_map.keys()),
-                    locations=[f"{d}: rev={revs}" for d, revs in docs_map.items()],
-                    evidence=f"codice_documento={cod}, revisioni per doc={docs_map}",
-                    description="Stesso codice documento ma revisioni/versioni diverse in file diversi.",
-                    reason="Uno stesso documento in revisioni diverse indica potenziale obsolescenza.",
-                    suggestion=f"Confermare quale revisione di {cod} è quella in vigore e archiviare le altre.",
-                    confidence="Possibile criticità",
+                    locations=[f"{d}: rev. {', '.join(revs)}" for d, revs in docs_map.items()],
+                    evidence=t("Codice {cod}: {rev_list}", cod=cod, rev_list=rev_list),
+                    description=t("Stesso codice documento ma revisioni/versioni diverse in file diversi."),
+                    reason=t("Uno stesso documento in revisioni diverse indica potenziale obsolescenza."),
+                    suggestion=t("Confermare quale revisione di {cod} è quella in vigore e archiviare le altre.",
+                                 cod=cod),
+                    confidence=t("Possibile criticità"),
                 ))
         # 5) Traceability chain gaps
-        for id_type in ["numero_rapporto", "ticket", "lotto"]:
+        for id_type, what in _ID_LABELS.items():
+            what = t(what)
             for value in list(identifiers[id_type]):
                 docs_with = []
                 has_registrazione = False
@@ -474,7 +484,7 @@ class AuditEngine:
                     if value in per_doc[id_type]:
                         docs_with.append(dname)
                         tl = (dname + " " + "\n".join(
-                            [t for t in _text_of_doc(docs, dname)]
+                            _text_of_doc(docs, dname)
                         )).lower()
                         if any(k in tl for k in ["registraz", "creato", "apertura", "data inizio", "inizio"]):
                             has_registrazione = True
@@ -484,24 +494,26 @@ class AuditEngine:
                             has_chiusura = True
                 if len(docs_with) >= 1 and not (has_registrazione and has_approvazione and has_chiusura):
                     mancano = []
-                    if not has_registrazione: mancano.append("registrazione")
-                    if not has_approvazione: mancano.append("approvazione")
-                    if not has_chiusura: mancano.append("chiusura")
+                    if not has_registrazione: mancano.append(t("registrazione"))
+                    if not has_approvazione: mancano.append(t("approvazione"))
+                    if not has_chiusura: mancano.append(t("chiusura"))
                     if mancano and len(docs_with) >= 1:
                         findings.append(AuditFinding(
-                            title=f"Anelli mancanti catena tracciabilità per {id_type} {value}",
+                            title=t("Anelli mancanti catena tracciabilità per {what} {value}", what=what, value=value),
                             severity="OSSERVAZIONE",
-                            description="Evento→registrazione→documento→responsabile→data→approvazione→azione successiva→chiusura: alcuni passaggi non sono documentati.",
+                            description=t("Evento→registrazione→documento→responsabile→data→approvazione→azione "
+                                          "successiva→chiusura: alcuni passaggi non sono documentati."),
                             files=docs_with,
                             locations=docs_with,
-                            evidence=f"Anelli mancanti: {', '.join(mancano)}",
-                            reason="Normativa e buona prassi richiedono tracciabilità completa.",
-                            suggestion=f"Produrre/recuperare le prove relative a: {', '.join(mancano)}.",
-                            confidence="Da verificare",
+                            evidence=t("Anelli mancanti: {x1}", x1=', '.join(mancano)),
+                            reason=t("Normativa e buona prassi richiedono tracciabilità completa."),
+                            suggestion=t("Produrre/recuperare le prove relative a: {x1}.", x1=', '.join(mancano)),
+                            confidence=t("Da verificare"),
                         ))
-                        report.traceability_issues.append(f"{id_type} {value}: manca {', '.join(mancano)}")
+                        report.traceability_issues.append(t("{what} {value}: manca {x1}", what=what, value=value, x1=', '.join(mancano)))
         # 6) Duplicates: same identifier value, multiple documents of same type
-        for id_type in ["numero_rapporto", "ticket"]:
+        for id_type in ("numero_rapporto", "ticket"):
+            what = t(_ID_LABELS[id_type])
             for value in list(identifiers[id_type]):
                 # numero proprio del documento nel titolo ("Rapporto n. 245/26"), non una citazione
                 # ("Nota per il rapporto 245/26")
@@ -510,28 +522,34 @@ class AuditEngine:
                              if own_no.search(((d.full_text or "").strip().splitlines() or [""])[0])]
                 if len(docs_with) >= 2:
                     findings.append(AuditFinding(
-                        title=f"Possibile duplicato {id_type} {value}",
+                        title=t("Possibile duplicato {what} {value}", what=what, value=value),
                         severity="MEDIO",
-                        description=f"{id_type} {value} compare in più di un file. Potrebbero essere duplicati o revisioni.",
+                        description=t("{what} {value} compare in più di un file. Potrebbero essere duplicati o "
+                                      "revisioni.",
+                                      what=what, value=value),
                         files=docs_with,
                         locations=docs_with,
-                        evidence=f"{id_type}={value}, files={docs_with}",
-                        reason="Uno stesso numero di rapporto/ticket in documenti diversi segnala potenziale duplicazione.",
-                        suggestion="Verificare che non si tratti di duplicati; se revisioni, assicurarsi che siano chiare le versioni.",
-                        confidence="Possibile criticità",
+                        evidence=f"{what} {value}: {', '.join(docs_with)}",
+                        reason=t("Uno stesso numero di rapporto/ticket in documenti diversi segnala potenziale "
+                                 "duplicazione."),
+                        suggestion=t("Verificare che non si tratti di duplicati; se revisioni, assicurarsi che siano "
+                                     "chiare le versioni."),
+                        confidence=t("Possibile criticità"),
                     ))
         # 7) Empty pages / no text found (OCR may be needed)
         for d in docs:
             if d.needs_ocr and not d.used_ocr:
                 findings.append(AuditFinding(
-                    title=f"{d.path.name}: testo non estraibile (PDF scannerizzato?)",
+                    title=t("{x1}: testo non estraibile (PDF scannerizzato?)", x1=d.path.name),
                     severity="OSSERVAZIONE",
-                    description="Il documento non contiene testo nativo; l'AI non ha potuto analizzare il contenuto in profondità.",
+                    description=t("Il documento non contiene testo nativo; l'AI non ha potuto analizzare il "
+                                  "contenuto in profondità."),
                     files=[d.path.name],
-                    evidence=f"needs_ocr=True, ocr_ran={d.used_ocr}, ocr_available={d.ocr_available}",
-                    reason="Documenti scannerizzati senza OCR non possono essere verificati automaticamente.",
-                    suggestion="Abilitare un motore OCR (Windows 10+ o Tesseract portatile) per analizzare le scansioni.",
-                    confidence="Informazioni insufficienti",
+                    evidence=t("Nessun testo leggibile nel file."),
+                    reason=t("Documenti scannerizzati senza OCR non possono essere verificati automaticamente."),
+                    suggestion=t("Abilitare un motore OCR (Windows 10+ o Tesseract portatile) per analizzare le "
+                                 "scansioni."),
+                    confidence=t("Informazioni insufficienti"),
                 ))
         return findings
 
@@ -568,40 +586,40 @@ class AuditEngine:
         result["json"] = json_path
 
         # TXT report
-        lines = ["# REPORT AUDIT DOCUMENTALE", "", report.summary, ""]
-        lines.append(f"Documenti analizzati: {report.total_documents}")
-        lines.append(f"Pagine/passaggi: {report.total_pages_scanned}")
+        lines = ["# " + t("Report dell'audit documenti"), "", report.summary, ""]
+        lines.append(t("Documenti analizzati: {n}", n=report.total_documents))
+        lines.append(t("Pagine lette: {n}", n=report.total_pages_scanned))
         lines.append("")
         for sev in SEVERITY_LEVELS:
-            lines.append(f"## {sev}: {report.criticalities_by_severity.get(sev, 0)}")
+            lines.append(f"## {t(sev)}: {report.criticalities_by_severity.get(sev, 0)}")
         lines.append("")
-        lines.append("## CRITICITÀ")
+        lines.append("## " + t("CRITICITÀ"))
         for f in sorted(report.findings, key=lambda f: (
             SEVERITY_LEVELS.index(f.severity) if f.severity in SEVERITY_LEVELS else 99,
             f.title,
         )):
-            lines.append(f"### [{f.severity}] {f.title} ({f.confidence})")
+            lines.append(f"### [{t(f.severity)}] {f.title} ({f.confidence})")
             if f.description:
-                lines.append(f"Descrizione: {f.description}")
+                lines.append(f"{t('Descrizione')}: {f.description}")
             if f.files:
-                lines.append(f"File: {', '.join(f.files)}")
+                lines.append(f"{t('File')}: {', '.join(f.files)}")
             if f.locations:
-                lines.append(f"Posizioni: {'; '.join(f.locations)}")
+                lines.append(f"{t('Posizioni')}: {'; '.join(f.locations)}")
             if f.evidence:
-                lines.append(f"Evidenza: {f.evidence}")
+                lines.append(f"{t('Evidenza')}: {f.evidence}")
             if f.reason:
-                lines.append(f"Motivo: {f.reason}")
+                lines.append(f"{t('Motivo')}: {f.reason}")
             if f.suggestion:
-                lines.append(f"Suggerimento verifica: {f.suggestion}")
+                lines.append(f"{t('Suggerimento verifica')}: {f.suggestion}")
             lines.append("")
         for title, items in [
-            ("DOMANDE APERTE", report.open_questions),
-            ("INCOERENZE", report.inconsistencies),
-            ("DATI MANCANTI", report.missing_data),
-            ("PROBLEMI DI TRACCIABILITÀ", report.traceability_issues),
-            ("DOCUMENTI POTENZIALMENTE MANCANTI", report.potentially_missing_documents),
-            ("COLLEGAMENTI TRA DOCUMENTI", report.links_between_documents),
-            ("CONTROLLI EFFETTUATI", report.controls_executed),
+            (t("DOMANDE APERTE"), report.open_questions),
+            (t("INCOERENZE"), report.inconsistencies),
+            (t("DATI MANCANTI"), report.missing_data),
+            (t("PROBLEMI DI TRACCIABILITÀ"), report.traceability_issues),
+            (t("DOCUMENTI POTENZIALMENTE MANCANTI"), report.potentially_missing_documents),
+            (t("COLLEGAMENTI TRA DOCUMENTI"), report.links_between_documents),
+            (t("CONTROLLI EFFETTUATI"), report.controls_executed),
         ]:
             if items:
                 lines.append(f"## {title}")
@@ -618,19 +636,19 @@ class AuditEngine:
             schema = {
                 "type": "object",
                 "properties": {
-                    "Report": {"type": "string"},
-                    "Criticità": {"type": "string"},
+                    t("Riepilogo"): {"type": "string"},
+                    t("Criticità"): {"type": "string"},
                 },
             }
             pdf_data = {
-                "Report": report.summary,
-                "Criticità": "\n".join(
-                    f"[{f.severity}] {f.title} - {f.description}" for f in report.findings
-                ) or "(nessuna)",
+                t("Riepilogo"): report.summary,
+                t("Criticità"): "\n".join(
+                    f"[{t(f.severity)}] {f.title} - {f.description}" for f in report.findings
+                ) or t("(nessuna)"),
             }
             export_pdf(
                 pdf_path, pdf_data, schema,
-                report_id=base, module_name="Audit Documenti",
+                report_id=base, module_name=t("Audit documenti"),
             )
             result["pdf"] = pdf_path
         except Exception as exc:  # noqa: BLE001

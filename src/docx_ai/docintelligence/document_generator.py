@@ -25,6 +25,7 @@ from .document_indexer import Chunk, DocumentIndexer
 from .document_loader import DocumentLoader, LoadedDocument
 from .document_retriever import DocumentRetriever
 from .source_tracker import SourceRef
+from ..ui.i18n import t
 
 
 def export_pdf(*args, **kwargs):  # ReportLab importato solo quando serve (avvio piu' rapido)
@@ -115,12 +116,13 @@ class DocumentGenerator:
         step = lambda msg: progress_cb(msg) if progress_cb else None
 
         # 1) Load references
-        step("Analisi documenti di riferimento…")
+        step(t("Analisi documenti di riferimento…"))
         docs: List[LoadedDocument] = []
         if reference_folder is not None:
             docs.extend(self.loader.scan_folder(
                 Path(reference_folder), recursive=True,
-                progress_cb=lambda i, n, p: step(f"Caricamento file {i}/{n}: {p.name}"),
+                progress_cb=lambda i, n, p: step(t("Caricamento file {i}/{n}: {p_name}",
+                                      i=i, n=n, p_name=p.name)),
             ))
         if reference_files:
             for p in reference_files:
@@ -130,7 +132,7 @@ class DocumentGenerator:
                     LOG.warning("Scarto %s: %s", p, exc)
 
         # 2) Index
-        step("Indicizzazione contenuti…")
+        step(t("Indicizzazione contenuti…"))
         all_chunks: List[Chunk] = []
         for doc in docs:
             try:
@@ -139,7 +141,7 @@ class DocumentGenerator:
                 pass
 
         # 3) Retrieve
-        step("Ricerca informazioni pertinenti…")
+        step(t("Ricerca informazioni pertinenti…"))
         # Extra tokens: schema field names if module given
         extra_tokens: List[str] = []
         if module is not None:
@@ -151,7 +153,7 @@ class DocumentGenerator:
         )
 
         # 4) AI call
-        step("Generazione bozza tramite AI…")
+        step(t("Generazione bozza tramite AI…"))
         extra = (
             "Formatta l'output secondo lo schema indicato. "
             "Non inventare codici, responsabili, versioni o numeri. "
@@ -171,7 +173,7 @@ class DocumentGenerator:
             extra_headers=None,
             use_mock=use_mock,
         )
-        step("Preparazione risultato…")
+        step(t("Preparazione risultato…"))
         if not result.success or not result.data:
             # Fallback: usa generate_free_text per avere qualcosa in mano
             ft = self.ai.generate_free_text(
@@ -189,7 +191,8 @@ class DocumentGenerator:
                 use_mock=use_mock,
             )
             title = Path(reference_folder).name if reference_folder else "Documento"
-            body = ft.text_output or f"Errore durante la generazione: {result.error}"
+            body = ft.text_output or t("Errore durante la generazione: {result_error}",
+                                      result_error=result.error)
             return (
                 GeneratedDocument(
                     title=title, body_markdown=body, sections=[],
@@ -208,14 +211,14 @@ class DocumentGenerator:
         for s in sezioni:
             if not isinstance(s, dict):
                 continue
-            t = s.get("titolo") or "Sezione"
+            head = s.get("titolo") or "Sezione"
             c = str(s.get("contenuto") or "")
-            sections_list.append({"title": t, "content": c})
-            body_lines.append(f"## {t}")
+            sections_list.append({"title": head, "content": c})
+            body_lines.append(f"## {head}")
             body_lines.append("")
             body_lines.append(c)
             if "[DA DEFINIRE]" in c:
-                placeholders.append(t)
+                placeholders.append(head)
             subs = s.get("sottosezioni") or []
             for ss in subs:
                 if not isinstance(ss, dict):

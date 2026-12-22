@@ -30,6 +30,7 @@ from typing import Callable, Optional, Tuple
 
 from .. import __version__
 from ..datadir import local_app_dir
+from ..ui.i18n import t
 
 LOG = logging.getLogger(__name__)
 
@@ -142,7 +143,7 @@ def download(info: UpdateInfo, progress: Optional[ProgressFn] = None,
              cancel: Optional[threading.Event] = None, dest_dir: Optional[Path] = None) -> Path:
     """Scarica e verifica l'installer; se e' gia' stato scaricato lo riusa."""
     if not info.asset_url:
-        raise RuntimeError("La release non contiene l'installer per Windows.")
+        raise RuntimeError(t("La release non contiene l'installer per Windows."))
     folder = Path(dest_dir) if dest_dir else updates_dir()
     folder.mkdir(parents=True, exist_ok=True)
     dest = folder / info.asset_name
@@ -164,10 +165,10 @@ def download(info: UpdateInfo, progress: Optional[ProgressFn] = None,
                 progress(done / total if total else None, f"{done / 1048576:.0f} MB")
     if cancel is not None and cancel.is_set():
         part.unlink(missing_ok=True)
-        raise RuntimeError("Download annullato.")
+        raise RuntimeError(t("Download annullato."))
     if not _valid(part, info):
         part.unlink(missing_ok=True)
-        raise RuntimeError("L'aggiornamento scaricato è incompleto o danneggiato.")
+        raise RuntimeError(t("L'aggiornamento scaricato è incompleto o danneggiato."))
     part.replace(dest)
     return dest
 

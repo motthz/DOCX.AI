@@ -37,6 +37,7 @@ from .security import (
 )
 from .config import Config
 from .db import Database
+from .ui.i18n import t
 
 
 SUBFOLDERS = ("01_modulo_vuoto", "02_documenti_riferimento", "03_storico")
@@ -110,7 +111,7 @@ class ModuleManager:
         try:
             folder.mkdir(parents=True, exist_ok=False)
         except FileExistsError:
-            raise SecurityError(f"Modulo già esistente: {slug}")
+            raise SecurityError(t("Modulo già esistente: {slug}", slug=slug))
         for sub in SUBFOLDERS:
             try:
                 (folder / sub).mkdir(exist_ok=False)
@@ -196,10 +197,10 @@ class ModuleManager:
         """
         template_file = Path(template_file)
         if not template_file.is_file():
-            raise FileNotFoundError(f"Template non trovato: {template_file}")
+            raise FileNotFoundError(t("Template non trovato: {file}", file=template_file))
         ext = force_type or template_file.suffix.lower().lstrip(".")
         if ext not in ("docx", "xlsx"):
-            raise ValueError(f"Estensione template non supportata: .{ext} (usare .docx o .xlsx)")
+            raise ValueError(t("Estensione template non supportata: .{ext} (usare .docx o .xlsx)", ext=ext))
 
         # 1. Extract placeholders and (for XLSX) cell locations
         phs: List[str]
@@ -211,9 +212,9 @@ class ModuleManager:
 
         if not phs and not allow_empty:
             raise ValueError(
-                "Nessun placeholder {{nome_campo}} rilevato nel template. "
-                "Inserire nel documento alcuni segnaposto nel formato {{nome_campo}} "
-                "(es. {{data}}, {{nome_cliente}}, {{descrizione}}) e riprovare."
+                t("Nessun placeholder {{nome_campo}} rilevato nel template. Inserire nel "
+                  "documento alcuni segnaposto nel formato {{nome_campo}} (es. {{data}}, "
+                  "{{nome_cliente}}, {{descrizione}}) e riprovare.")
             )
 
         # 2. Guess schema: arrays for placeholders whose label sounds plural (heuristic)
@@ -232,7 +233,7 @@ class ModuleManager:
         try:
             folder.mkdir(parents=True, exist_ok=False)
         except FileExistsError:
-            raise SecurityError(f"Modulo già esistente: {slug_final}")
+            raise SecurityError(t("Modulo già esistente: {slug}", slug=slug_final))
         for sub in SUBFOLDERS:
             try:
                 (folder / sub).mkdir(exist_ok=False)
@@ -254,7 +255,7 @@ class ModuleManager:
             "version": "1.0.0",
             "description": (
                 description
-                or f"Creato dal file {template_file.name}"
+                or t("Creato dal file {file}", file=template_file.name)
             ),
             "template_type": ext,
             "created_at": created_at,
@@ -419,7 +420,7 @@ class ModuleManager:
     def load_module(self, slug: str) -> LoadedModule:
         folder = safe_resolve_name(self.workspace, slug, allow_subdirs=False)
         if not folder.exists():
-            raise FileNotFoundError(f"Modulo non trovato: {slug}")
+            raise FileNotFoundError(t("Modulo non trovato: {slug}", slug=slug))
         module_json_path = folder / "module.json"
         schema_path = folder / "schema.json"
         mapping_path = folder / "mapping.json"
@@ -498,8 +499,10 @@ class ModuleManager:
         while True:
             if i > 10_000:
                 raise RuntimeError(
-                    f"Impossibile generare uno slug univoco per la copia del modulo '{slug}' "
-                    f"dopo 10000 tentativi. Scegliere un suffisso diverso o rimuovere moduli duplicati."
+                    t("Impossibile generare uno slug univoco per la copia del modulo '{slug}' "
+                      "dopo 10000 tentativi. Scegliere un suffisso diverso o rimuovere moduli "
+                      "duplicati.",
+                      slug=slug)
                 )
             target_dir = self.workspace / candidate
             if not target_dir.exists() and self.db.get_module(candidate) is None:
@@ -588,7 +591,8 @@ class ModuleManager:
                     folder = candidate
                     break
         if folder is None or not folder.exists():
-            raise FileNotFoundError(f"Non riesco a trovare la cartella per il modulo archiviato: {slug}")
+            raise FileNotFoundError(t("Non riesco a trovare la cartella per il modulo archiviato: {slug}",
+                                      slug=slug))
         dest = safe_resolve_name(self.workspace, slug, allow_subdirs=False)
         if dest.exists():
             ts = time.strftime("%Y%m%d-%H%M%S")
@@ -721,7 +725,7 @@ class ModuleManager:
         slug = safe_slug(slug)
         folder = safe_resolve_name(self.workspace, slug, allow_subdirs=False)
         if not folder.exists() and self.db.get_module(slug) is None:
-            raise ValueError(f"Modulo sconosciuto: {slug}")
+            raise ValueError(t("Modulo sconosciuto: {slug}", slug=slug))
         self.db.delete_module(slug)
         if folder.exists():
             shutil.rmtree(folder, ignore_errors=True)

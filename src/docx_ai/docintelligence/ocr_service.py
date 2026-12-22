@@ -429,7 +429,7 @@ class OCRService:
                     img.convert("RGB").save(str(tmp_path), format="PNG")
                     saved.append(tmp_path)
                 except Exception as exc:  # noqa: BLE001
-                    out.errors.append(f"Salvataggio pagina {idx+1} fallito: {exc}")
+                    out.errors.append(t("Salvataggio pagina {n} fallito: {exc}", n=idx + 1, exc=exc))
             return self.ocr_images(saved)
         finally:
             if tmp_dir is None:
@@ -442,14 +442,15 @@ class OCRService:
     def _ocr_single_image(self, path: Path, idx: int) -> OCRPage:
         page = OCRPage(page_index=idx)
         if not self.is_available:
-            page.error = "Nessun motore OCR disponibile (installare Tesseract in runtime/tesseract/ o usare Windows 10+)"
+            page.error = t("Nessun motore OCR disponibile (installare Tesseract in "
+                           "runtime/tesseract/ o usare Windows 10+)")
             return page
         # Tier 1: Windows OCR
         if self._ensure_windows_ocr():
             try:
                 return self._ocr_image_windows(path, idx)
             except Exception as exc:  # noqa: BLE001
-                page.error = f"Windows OCR fallito: {exc}"
+                page.error = t("Windows OCR fallito: {exc}", exc=exc)
         # Tier 2: Tesseract
         if self._tesseract_exe is not None:
             try:
@@ -458,7 +459,7 @@ class OCRService:
                 if page.error:
                     page.error += f" ; Tesseract fallito: {exc}"
                 else:
-                    page.error = f"Tesseract fallito: {exc}"
+                    page.error = t("Tesseract fallito: {exc}", exc=exc)
         return page
 
     # --------------------------------------------------------------
@@ -539,3 +540,4 @@ class OCRService:
 
 
 import sys  # noqa: E402
+from ..ui.i18n import t

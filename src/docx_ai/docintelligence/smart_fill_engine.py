@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from ..config import Config
 from ..llm.json_pipeline import JsonPipeline
 from ..module_manager import LoadedModule
+from ..ui.i18n import t
 from .ai_service import AIResult, AIService
 from .document_indexer import Chunk, DocumentIndexer
 from .document_loader import DocumentLoader, LoadedDocument
@@ -106,13 +107,13 @@ class SmartFillEngine:
         field_names = list(schema.get("properties", {}).keys())
 
         # 1) Load documents
-        step("Analisi campi del modulo…")
+        step(t("Analisi campi del modulo…"))
         docs: List[LoadedDocument] = []
         if reference_folder is not None:
-            step(f"Scansione cartella {reference_folder.name}…")
+            step(t("Scansione cartella {nome}…", nome=reference_folder.name))
             docs.extend(self.loader.scan_folder(
                 Path(reference_folder), recursive=True,
-                progress_cb=lambda i, n, p: step(f"Caricamento {i}/{n}: {p.name}"),
+                progress_cb=lambda i, n, p: step(t("Caricamento {i}/{n}: {p_name}", i=i, n=n, p_name=p.name)),
             ))
         if reference_files:
             for p in reference_files:
@@ -121,10 +122,10 @@ class SmartFillEngine:
                 except Exception as exc:  # noqa: BLE001
                     LOG.warning("Scarto %s: %s", p, exc)
         if not docs:
-            step("Nessun documento caricato.")
+            step(t("Nessun documento caricato."))
 
         # 2) Index chunks
-        step("Indicizzazione documenti…")
+        step(t("Indicizzazione documenti…"))
         all_chunks: List[Chunk] = []
         for d in docs:
             try:
@@ -133,7 +134,7 @@ class SmartFillEngine:
                 pass
 
         # 3) Retrieve chunks FOR EACH FIELD (budget-aware)
-        step("Ricerca informazioni per ogni campo…")
+        step(t("Ricerca informazioni per ogni campo…"))
         per_field_chunks: Dict[str, List[RetrievedChunk]] = {}
         # Prima: cerca su tutti i campi per buildare un contesto generale
         global_query = " ".join(field_names)
@@ -167,7 +168,7 @@ class SmartFillEngine:
                     per_field_sources[fn].append(ref)
 
         # 4) Pre-build schema for AI (clone + same shape)
-        step("Analisi AI (compilazione campo per campo)…")
+        step(t("Analisi AI (compilazione campo per campo)…"))
         ai_schema = self._schema_for_ai(schema)
 
         # Build retrieved chunks union to pass as context
@@ -194,10 +195,10 @@ class SmartFillEngine:
         user_request_lines.append("=== CAMPI RICHIESTI ===")
         for fn in field_names:
             p = schema.get("properties", {}).get(fn, {}) or {}
-            t = p.get("type", "string")
+            ftype = p.get("type", "string")
             desc = p.get("description", "")
             enum = p.get("enum")
-            line = f"- {fn} (type: {t})"
+            line = f"- {fn} (type: {ftype})"
             if desc:
                 line += f" — {desc}"
             if enum:
@@ -217,7 +218,7 @@ class SmartFillEngine:
             history_snippets=None,
             use_mock=use_mock,
         )
-        step("Validazione e tracciabilità…")
+        step(t("Validazione e tracciabilità…"))
         raw_data: Dict[str, Any] = {}
         validation_errors: List[str] = []
         if result.success and isinstance(result.data, dict):
@@ -278,10 +279,10 @@ class SmartFillEngine:
             if v not in (None, "", DEFAULT_MISSING, "NON_SPECIFICATO")
         )
         summary = (
-            f"Compilazione smart: {filled}/{len(field_names)} campi "
-            f"da {len(docs)} documenti, {len(conflicts)} conflitti."
+            t("Compilazione smart: {a}/{b} campi da {n} documenti, {c} conflitti.",
+              a=filled, b=len(field_names), n=len(docs), c=len(conflicts))
         )
-        step("Completato.")
+        step(t("Completato."))
         return SmartFillResult(
             data=final_data,
             fields_with_sources=fields_with_sources,

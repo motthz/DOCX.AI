@@ -352,7 +352,8 @@ class Toasts:
             self._watching = True
             self.root.after(250, self._watch)
         self._fade(top, 0.0, 0.97, 0.12)
-        top.after(duration_ms, lambda: self._fade(top, 0.97, 0.0, -0.12, then=lambda: self._close(top)))
+        top.expire = top.after(  # type: ignore[attr-defined]
+            duration_ms, lambda: self._fade(top, 0.97, 0.0, -0.12, then=lambda: self._close(top)))
 
     def _fade(self, top, a, end, stepv, then=None):
         try:
@@ -361,7 +362,7 @@ class Toasts:
             a = max(0.0, min(1.0, a + stepv))
             top.attributes("-alpha", a)
             if (stepv > 0 and a < end) or (stepv < 0 and a > end):
-                top.after(16, lambda: self._fade(top, a, end, stepv, then))
+                top.fading = top.after(16, lambda: self._fade(top, a, end, stepv, then))
             elif then:
                 then()
         except tk.TclError:
@@ -371,6 +372,10 @@ class Toasts:
         if top in self._stack:
             self._stack.remove(top)
         try:
+            # un timer rimasto dopo la chiusura puo' chiamare la funzione sbagliata: Tk riusa i nomi
+            for timer in (getattr(top, "expire", None), getattr(top, "fading", None)):
+                if timer:
+                    top.after_cancel(timer)
             top.destroy()
         except tk.TclError:
             pass

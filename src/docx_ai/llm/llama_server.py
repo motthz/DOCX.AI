@@ -25,6 +25,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from ..ui.i18n import t
 
 
 def _cpu_threads(override: Optional[int]) -> int:
@@ -170,13 +171,13 @@ class LlamaServer:
         model = Path(opts.model_path)
         if not exe.exists():
             raise FileNotFoundError(
-                f"Runtime llama.cpp non trovato: {exe}. "
-                "Copiare la build ufficiale in runtime/llama/."
+                t("Runtime llama.cpp non trovato: {exe}. Copiare la build ufficiale in "
+                  "runtime/llama/.",
+                  exe=exe)
             )
         if not model.exists():
             raise FileNotFoundError(
-                f"Modello GGUF non trovato: {model}. "
-                "Posizionare il file nella cartella models/."
+                t("Modello GGUF non trovato: {model}. Posizionare il file nella cartella models/.", model=model)
             )
         self._port = _pick_free_port(opts.host, opts.port_min, opts.port_max)
         cmd = [
@@ -235,7 +236,7 @@ class LlamaServer:
                 env=env,
             )
         except OSError as exc:
-            raise RuntimeError(f"Impossibile avviare llama-server.exe: {exc}") from exc
+            raise RuntimeError(t("Impossibile avviare llama-server.exe: {exc}", exc=exc)) from exc
 
         if opts.capture_logs and self._process.stdout is not None:
             def _drain() -> None:
@@ -424,7 +425,7 @@ class LlamaServer:
                 f"LLM HTTP {exc.code}: {detail[:1200]}"
             ) from exc
         except urllib.error.URLError as exc:
-            raise RuntimeError(f"LLM non raggiungibile: {exc}") from exc
+            raise RuntimeError(t("Il motore AI non risponde: {exc}", exc=exc)) from exc
         try:
             return json.loads(raw)
         except json.JSONDecodeError as exc:

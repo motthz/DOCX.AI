@@ -16,6 +16,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+from .ui.i18n import t
 
 
 _BLOCKED_NAME_TOKENS: Tuple[str, ...] = (
@@ -63,20 +64,20 @@ def safe_resolve_name(root: Path, relative_name: str, allow_subdirs: bool = True
     if not root_resolved.exists():
         root_resolved.mkdir(parents=True, exist_ok=True)
     if not relative_name:
-        raise SecurityError("Nome vuoto non consentito")
+        raise SecurityError(t("Nome vuoto non consentito"))
 
     # Reject absolute paths and drive letters (Windows)
     p = Path(relative_name)
     if p.is_absolute() or relative_name.startswith(("\\", "/")):
-        raise SecurityError("Percorsi assoluti non consentiti")
+        raise SecurityError(t("Percorsi assoluti non consentiti"))
     # Reject backslash-as-root / drive letter
     if len(relative_name) >= 2 and relative_name[1] == ":":
-        raise SecurityError("Percorsi con lettera di unità non consentiti")
+        raise SecurityError(t("Percorsi con lettera di unità non consentiti"))
     # Token checks
     lowered = relative_name.lower()
     for tok in _BLOCKED_NAME_TOKENS:
         if tok in lowered:
-            raise SecurityError(f"Nome non consentito: {relative_name!r}")
+            raise SecurityError(t("Nome non consentito: {relative_name}", relative_name=relative_name))
 
     # Construct and resolve
     candidate = (root_resolved / relative_name).resolve()
@@ -84,9 +85,9 @@ def safe_resolve_name(root: Path, relative_name: str, allow_subdirs: bool = True
     try:
         candidate.relative_to(root_resolved)
     except ValueError as exc:
-        raise SecurityError("Tentativo di path traversal rilevato") from exc
+        raise SecurityError(t("Percorso non consentito: esce dalla cartella prevista")) from exc
     if not allow_subdirs and candidate.parent != root_resolved:
-        raise SecurityError("Sottocartelle non consentite per questo percorso")
+        raise SecurityError(t("Sottocartelle non consentite per questo percorso"))
     return candidate
 
 
@@ -110,17 +111,19 @@ def validate_file_size(path: Path, limits: SecurityLimits) -> None:
     max_bytes = limits.max_input_file_mb * 1024 * 1024
     if size > max_bytes:
         raise SecurityError(
-            f"File {path.name} troppo grande: {size} bytes > {max_bytes} bytes"
+            t("File {nome} troppo grande: {mb} MB (massimo {massimo} MB)",
+              nome=path.name, mb=-(-size // (1024 * 1024)), massimo=limits.max_input_file_mb)
         )
 
 
 def validate_extension(path: Path, limits: SecurityLimits) -> str:
     ext = path.suffix.lower()
     if ext in limits.blocked_extensions:
-        raise SecurityError(f"Estensione proibita: {ext}")
+        raise SecurityError(t("Tipo di file non consentito: {ext}", ext=ext))
     if limits.allowed_extensions_input and ext not in limits.allowed_extensions_input:
         raise SecurityError(
-            f"Estensione non consentita: {ext}. Consentite: {limits.allowed_extensions_input}"
+            t("Estensione non consentita: {ext}. Consentite: {consentite}",
+              ext=ext, consentite=", ".join(sorted(limits.allowed_extensions_input)))
         )
     return ext
 
@@ -154,12 +157,13 @@ def validate_zip(zip_path: Path, limits: SecurityLimits) -> ZipInfo:
     try:
         zf = zipfile.ZipFile(zip_path)
     except zipfile.BadZipFile as exc:
-        raise SecurityError("Archivio ZIP non valido o corrotto") from exc
+        raise SecurityError(t("Archivio ZIP non valido o corrotto")) from exc
     with zf:
         infos = zf.infolist()
         if len(infos) > limits.max_archive_entries:
             raise SecurityError(
-                f"ZIP con troppe entry: {len(infos)} > {limits.max_archive_entries}"
+                t("Il file ZIP contiene troppi file: {n} (massimo {massimo})",
+                  n=len(infos), massimo=limits.max_archive_entries)
             )
         total = 0
         max_bytes = limits.max_archive_uncompressed_mb * 1024 * 1024
@@ -167,18 +171,19 @@ def validate_zip(zip_path: Path, limits: SecurityLimits) -> ZipInfo:
             # Reject DOS/absolute/escape paths inside ZIP
             name = info.filename.replace("\\", "/")
             if name.startswith("/") or (len(name) >= 2 and name[1] == ":"):
-                raise SecurityError(f"Percorso non valido nello ZIP: {info.filename!r}")
+                raise SecurityError(t("Percorso non valido nello ZIP: {info_filename}",
+                                      info_filename=info.filename))
             parts = name.split("/")
             if ".." in parts:
-                raise SecurityError(f"Path traversal nello ZIP: {info.filename!r}")
+                raise SecurityError(t("Percorso non sicuro nello ZIP: {info_filename}", info_filename=info.filename))
             # Block blocked extensions even inside ZIP
             ext = Path(info.filename).suffix.lower()
             if ext in limits.blocked_extensions:
-                raise SecurityError(f"File proibito nello ZIP: {info.filename}")
+                raise SecurityError(t("File proibito nello ZIP: {info_filename}", info_filename=info.filename))
             total += info.file_size
             if total > max_bytes:
                 raise SecurityError(
-                    f"Dimensione decompressa ZIP eccessiva: > {max_bytes} bytes"
+                    t("Il contenuto del file ZIP è troppo grande (massimo {massimo} MB)", massimo=max_bytes // (1024 * 1024))
                 )
         return ZipInfo(entries=len(infos), uncompressed_bytes=total, files=infos)
 

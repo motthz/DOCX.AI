@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .llama_server import LlamaServer, LlamaServerOptions
+from ..ui.i18n import t
 
 LOG = logging.getLogger(__name__)
 
@@ -65,7 +66,7 @@ class HandwritingReader:
     def read(self, image_path: Path, *, timeout: float = 900.0) -> str:
         """Testo dell'immagine (avvia il modello se serve; puo' richiedere minuti)."""
         if not self.available():
-            raise RuntimeError("Modello per la lettura avanzata non installato (Componenti AI).")
+            raise RuntimeError(t("Modello per la lettura avanzata non installato (Componenti AI)."))
         uri = self._image_data_uri(Path(image_path))
         with self._lock:
             if self._timer is not None:

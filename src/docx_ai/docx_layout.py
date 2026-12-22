@@ -27,6 +27,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from .ui.i18n import t
 
 LOG = logging.getLogger(__name__)
 
@@ -275,7 +276,7 @@ class Converter:
             if self._soffice:
                 self._convert_lo(docx_path, pdf_path, timeout)
                 return
-            raise RuntimeError("Nessun motore di impaginazione (Word o LibreOffice) disponibile")
+            raise RuntimeError(t("Nessun motore di impaginazione (Word o LibreOffice) disponibile"))
 
     def _convert_word(self, src: Path, dst: Path, timeout: float) -> None:
         if self._word is None or self._word.poll() is not None:
@@ -287,7 +288,7 @@ class Converter:
                 _WORD_SCRIPT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
                 text=True, encoding="utf-8", errors="replace")
             if self._readline(timeout) != "READY":
-                raise RuntimeError("Word non si avvia")
+                raise RuntimeError(t("Word non si avvia"))
 
         def b64(p: Path) -> str:
             return base64.b64encode(str(Path(p).resolve()).encode("utf-16-le")).decode("ascii")
@@ -307,7 +308,7 @@ class Converter:
         th.join(timeout)
         if th.is_alive():
             self._stop_word()
-            raise TimeoutError("Word non risponde")
+            raise TimeoutError(t("Word non risponde"))
         return (box[0] if box else "").strip()
 
     def _convert_lo(self, src: Path, dst: Path, timeout: float) -> None:
@@ -323,7 +324,7 @@ class Converter:
             while not out.is_file() and time.monotonic() < deadline:
                 time.sleep(0.3)
             if not out.is_file():
-                raise RuntimeError("LibreOffice non ha prodotto il PDF")
+                raise RuntimeError(t("LibreOffice non ha prodotto il PDF"))
             shutil.move(str(out), str(dst))
         finally:
             shutil.rmtree(outdir, ignore_errors=True)

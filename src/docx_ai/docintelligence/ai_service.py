@@ -36,6 +36,7 @@ from ..module_manager import LoadedModule
 from .document_retriever import RetrievedChunk
 from .rules_manager import RulesManager
 from .source_tracker import SourceRef
+from ..ui.i18n import t
 
 
 LOG = logging.getLogger(__name__)
@@ -415,13 +416,15 @@ class AIService:
                 expanded.append((path, 4096))
         fits = [c for c in expanded if hardware.model_ram_need(c[0], c[1]) <= hw.ram_available]
         if not fits:
-            self.ram_warning = (f"RAM libera {hw.ram_available_gb} GB: l'AI potrebbe essere lenta. "
-                                "Chiudi altri programmi o usa il profilo 'compatibility'.")
+            self.ram_warning = t("RAM libera {gb} GB: l'AI potrebbe essere lenta. Chiudi "
+                                  "altri programmi o usa il profilo «Leggero».",
+                                  gb=hw.ram_available_gb)
             LOG.warning(self.ram_warning)
             return cands
         if fits[0][0] != cands[0][0]:
-            self.ram_warning = (f"RAM libera {hw.ram_available_gb} GB insufficiente per "
-                                f"{cands[0][0].name}: uso {fits[0][0].name}.")
+            self.ram_warning = t("RAM libera {gb} GB insufficiente per {modello}: uso {altro}.",
+                                  gb=hw.ram_available_gb,
+                                 modello=cands[0][0].name, altro=fits[0][0].name)
             LOG.warning(self.ram_warning)
         elif fits[0] != cands[0]:
             LOG.info("RAM libera %s GB: %s con contesto %s", hw.ram_available_gb, fits[0][0].name, fits[0][1])
@@ -574,7 +577,8 @@ class AIService:
         sources = [s for s in (sources or []) if s and s.strip()]
         compose = len(text) < 5
         if compose and not sources:
-            raise ValueError("Il campo è vuoto: scrivi prima qualcosa o fornisci le informazioni da cui partire.")
+            raise ValueError(t("Il campo è vuoto: scrivi prima qualcosa o fornisci le informazioni da "
+                               "cui partire."))
         field = field_label or "campo"
         doc_line = f"Documento: {document}\n" if document else ""
         field_line = f"Campo: {field}" + (f" ({field_description})" if field_description else "")
@@ -604,7 +608,7 @@ class AIService:
             self.touch()
             raw = ((resp.get("choices") or [{}])[0].get("message") or {}).get("content", "")
             if not self.is_real_ai:
-                raise RuntimeError("Motore AI non disponibile: installa i componenti AI.")
+                raise RuntimeError(t("Motore AI non disponibile: installa i componenti AI."))
             raw = _re.sub(r"<think>.*?</think>", "", raw or "", flags=_re.S).strip()
             out = _strip_label_echo(_improved_text(raw), field, field_description)
             problems: List[str] = []  # da correggere con un nuovo tentativo
@@ -615,20 +619,20 @@ class AIService:
                 # il modello piccolo tendeva a ricopiare l'originale: "non funziona"
                 problems.append("Hai ricopiato gli appunti quasi uguali: riscrivili davvero in frasi complete, "
                                 "forma impersonale, punteggiatura corretta.")
-                warnings.append("L'AI non ha trovato nulla da migliorare.")
+                warnings.append(t("L'AI non ha trovato nulla da migliorare."))
             else:
                 check = checker.check_value(out)
                 if check.status == "missing":
-                    warnings.append("Dati non presenti nel testo originale: " + ", ".join(check.missing[:5]))
+                    warnings.append(t("Dati non presenti nel testo originale: ") + ", ".join(check.missing[:5]))
                 lost = _lost_tokens(must_keep, out)
                 if lost:
-                    warnings.append("Dati del testo originale che mancano: " + ", ".join(lost[:5]))
+                    warnings.append(t("Dati del testo originale che mancano: ") + ", ".join(lost[:5]))
                 invented = _invented_causes(reference, out)
                 if invented:
-                    warnings.append("Cause o conclusioni non presenti nel testo: " + ", ".join(invented))
+                    warnings.append(t("Cause o conclusioni non presenti nel testo: ") + ", ".join(invented))
                 missing_words = [] if compose else _lost_words(text, out)
                 if missing_words:
-                    warnings.append("Parti del testo originale che mancano: " + ", ".join(missing_words[:5]))
+                    warnings.append(t("Parti del testo originale che mancano: ") + ", ".join(missing_words[:5]))
                 problems += warnings
             score = (0 if out else 9) + len(problems)
             if out and (not best[0] or score < best_score):
@@ -640,15 +644,16 @@ class AIService:
                         {"role": "user", "content": "Correggi: " + " ".join(problems)
                          + " Non aggiungere e non togliere informazioni.\n/no_think"}]
         if not best[0] and compose:
-            raise ValueError("Le informazioni fornite non contengono dati per questo campo.")
+            raise ValueError(t("Le informazioni fornite non contengono dati per questo campo."))
         if best[0] and _invented_causes(reference, best[0]):
             # il modello piccolo insiste: si toglie la spiegazione inventata, il resto resta
             cleaned = _strip_causes(reference, best[0])
             if cleaned and cleaned != best[0]:
-                best = (cleaned, [w for w in best[1] if not w.startswith("Cause o conclusioni")]
-                        + ["Tolta una causa che il testo non indica: controlla il risultato."])
+                best = (cleaned, [w for w in best[1]
+                                  if not w.startswith(t("Cause o conclusioni non presenti nel testo: "))]
+                        + [t("Tolta una causa che il testo non indica: controlla il risultato.")])
         if not best[0]:
-            raise RuntimeError("L'AI non ha restituito un testo valido. Riprova.")
+            raise RuntimeError(t("L'AI non ha restituito un testo valido. Riprova."))
         return best
 
     @property
