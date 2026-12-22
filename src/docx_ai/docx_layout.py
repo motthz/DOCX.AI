@@ -93,6 +93,27 @@ _RPR_ORDER = ["rStyle", "rFonts", "b", "bCs", "i", "iCs", "caps", "smallCaps", "
               "vertAlign", "rtl", "cs", "em", "lang", "eastAsianLayout", "specVanish", "oMath"]
 
 
+def hide_markers(page: Any) -> None:
+    """Toglie dalla pagina PDF i segni dei paragrafi vuoti prima di disegnarla: pdfium li disegna
+    piu' larghi del dovuto e nell'editor cancellavano pezzi di righe e di testo vicini."""
+    import ctypes
+    import pypdfium2.raw as raw
+
+    tp = page.get_textpage()
+    hidden = []
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT]):
+        size = raw.FPDFTextObj_GetText(obj.raw, tp.raw, None, 0)
+        buf = (ctypes.c_ushort * (size // 2 + 1))()
+        raw.FPDFTextObj_GetText(obj.raw, tp.raw, buf, size)
+        text = "".join(chr(c) for c in buf if c)
+        left, _b, right, _t = obj.get_bounds()
+        if MARK in text and right - left < 3:
+            hidden.append(obj)
+    tp.close()
+    for obj in hidden:
+        page.remove_obj(obj)
+
+
 def _add_marker(p: Any, text: str) -> None:
     """Segno nel paragrafo vuoto che NON cambia l'impaginazione: stesso carattere e
     stessa dimensione del segno di paragrafo (quindi stessa altezza di riga), bianco e

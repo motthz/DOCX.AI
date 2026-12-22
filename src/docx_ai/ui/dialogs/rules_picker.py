@@ -6,6 +6,7 @@ from typing import Any
 
 import customtkinter as ctk
 
+from ..design import C
 from ..i18n import t
 from ..widgets import button, label
 from .base import Dialog
@@ -17,9 +18,9 @@ class RulesPicker(Dialog):
                          subtitle=t("L'AI legge queste regole ma non può modificarle. Un file vuoto = comportamento standard."))
         self.win = win
         from ..rules_dialog import FEATURE_LABELS_IT
-        tabs = ctk.CTkTabview(self.body)
+        tabs = ctk.CTkTabview(self.body, fg_color=C["surface"], border_width=1, border_color=C["border"])
         tabs.pack(fill="both", expand=True)
-        feat = tabs.add(t("Per funzione"))
+        feat = tabs.add(t("Generali"))
         mods = tabs.add(t("Per modulo"))
         sf = ctk.CTkScrollableFrame(feat, fg_color="transparent")
         sf.pack(fill="both", expand=True)

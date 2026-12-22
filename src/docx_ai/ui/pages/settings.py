@@ -8,7 +8,7 @@ import threading
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox
-from typing import Any, Callable, List, Tuple
+from typing import Any, Callable, Dict, List, Tuple
 
 import customtkinter as ctk
 
@@ -28,6 +28,7 @@ class SettingsPage(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.win = win
         self.s = win.settings
+        self._vars: Dict[str, ctk.BooleanVar] = {}
         page = scrollable(self)
         page.pack(fill="both", expand=True)
         self.page = page
@@ -35,6 +36,9 @@ class SettingsPage(ctk.CTkFrame):
         self._appearance()
         self._ai()
         self._data()
+        win.on("theme", lambda *_a: self._sync_theme())
+        win.on("setting", self._setting_changed)
+        win.on("update", self._render_update)
         self._support()
         self._about()
 
@@ -80,8 +84,11 @@ class SettingsPage(ctk.CTkFrame):
         right = self._row(parent, title, sub)
         var = ctk.BooleanVar(value=bool(self.s.get(key)))
 
+        self._vars[key] = var
+
         def _set() -> None:
             self.s.set(key, var.get())
+            self.win.emit("setting", key)
             if on_change:
                 on_change(var.get())
         ctk.CTkSwitch(right, text="", variable=var, command=_set).pack()
@@ -95,6 +102,7 @@ class SettingsPage(ctk.CTkFrame):
                                          {t("Come Windows"): "system", t("Chiaro"): "light", t("Scuro"): "dark"}[v]))
         seg.set({"system": t("Come Windows"), "light": t("Chiaro"), "dark": t("Scuro")}[self.s.get("ui.theme")])
         seg.pack()
+        self._theme_seg = seg
         self._option(b, t("Lingua"), t("Richiede il riavvio dell'app."), "ui.lang",
                      [(name, code) for code, name in LANGS.items()],
                      on_change=lambda v: self._ask_restart())
@@ -109,6 +117,16 @@ class SettingsPage(ctk.CTkFrame):
         sl.pack(side="right")
         right = self._row(b, t("Scorciatoie da tastiera"), t("Tutte le funzioni principali sono raggiungibili da tastiera."))
         button(right, t("Mostra"), self._shortcuts, icon_name="keyboard").pack()
+
+    def _sync_theme(self) -> None:
+        """Il tema si cambia anche dal pulsante in alto: qui restava selezionato quello vecchio."""
+        self._theme_seg.set({"system": t("Come Windows"), "light": t("Chiaro"), "dark": t("Scuro")}.get(
+            self.s.get("ui.theme"), t("Come Windows")))
+
+    def _setting_changed(self, key: str) -> None:
+        var = self._vars.get(key)
+        if var is not None and var.get() != bool(self.s.get(key)):
+            var.set(bool(self.s.get(key)))
 
     def _apply_scale(self, value: float) -> None:
         factor = round(value / 100, 2)
@@ -166,7 +184,7 @@ class SettingsPage(ctk.CTkFrame):
     def _data(self) -> None:
         b = self._card(t("Dati e backup"))
         right = self._row(b, t("Cartella dati"), str(self.win.config.data_root))
-        button(right, t("Apri"), lambda: os.startfile(str(self.win.config.data_root)), kind="ghost").pack(
+        button(right, t("Apri"), lambda: self._open_folder(self.win.config.data_root), kind="ghost").pack(
             side="left")
         button(right, t("Cambia…"), self.change_data_dir, icon_name="folder").pack(side="left", padx=(6, 0))
         if configured_data_dir():
@@ -204,19 +222,30 @@ class SettingsPage(ctk.CTkFrame):
                      t("All'avvio controlla se c'è una nuova versione, la scarica e la installa alla chiusura."),
                      "updates.auto")
         right = self._row(b, t("Controlla aggiornamenti"), t("Cerca subito una nuova versione su GitHub."))
+        self._update_box = right
+        self._render_update()
+        label(b, t("Copyright © 2026 DOCX.AI. Tutti i diritti riservati. Componenti di terze parti "
+                   "con licenze nella cartella LICENSES."), kind="small", muted=True, wraplength=900).pack(anchor="w")
+        lic = self.win.config.app_root / "LICENSES"
+        if not lic.is_dir():
+            lic = self.win.config.app_root / "_internal" / "LICENSES"
+        button(b, t("Licenze di terze parti"), lambda: self._open_folder(lic), kind="ghost",
+               icon_name="file-text").pack(anchor="w", pady=(6, 0))
+
+    def _render_update(self) -> None:
+        """L'aggiornamento puo' arrivare a scheda gia' aperta: il pulsante cambia da solo."""
+        right = self._update_box
+        for w in right.winfo_children():
+            w.destroy()
         if self.win.pending_update:
             button(right, t("Riavvia e aggiorna"), self.win.apply_update, kind="primary",
                    icon_name="refresh-cw").pack()
         else:
             button(right, t("Controlla ora"), lambda: self.win.check_updates(manual=True),
                    icon_name="refresh-cw").pack()
-        label(b, t("Copyright © 2026 DOCX.AI. Tutti i diritti riservati. Componenti di terze parti "
-                   "con licenze nella cartella LICENSES."), kind="small", muted=True, wraplength=900).pack(anchor="w")
-        lic = self.win.config.app_root / "LICENSES"
-        if not lic.is_dir():
-            lic = self.win.config.app_root / "_internal" / "LICENSES"
-        button(b, t("Licenze di terze parti"), lambda: os.startfile(str(lic)), kind="ghost",
-               icon_name="file-text").pack(anchor="w", pady=(6, 0))
+
+    def _open_folder(self, path: Path) -> None:
+        self.win.open_path(path)
 
     # ------------------------------------------------------------------ azioni
     def _ask_restart(self) -> None:
@@ -256,7 +285,7 @@ class SettingsPage(ctk.CTkFrame):
             try:
                 p = backup_service.create_backup(self.win.config, self.win.db, Path(dest), include_exports=inc)
                 self.after(0, lambda: self.win.toast(t("Backup creato."), "success",
-                                                     action=(t("Mostra"), lambda: os.startfile(str(p.parent)))))
+                                                     action=(t("Mostra"), lambda: self.win.open_path(p.parent))))
             except Exception as exc:  # noqa: BLE001
                 self.after(0, lambda e=exc: self.win.toast(t("Backup non riuscito: {e}", e=e), "error"))
         threading.Thread(target=work, daemon=True).start()
@@ -340,12 +369,19 @@ class SettingsPage(ctk.CTkFrame):
 
     def diag(self) -> None:
         desk = Path(os.path.join(os.environ.get("USERPROFILE", str(Path.home())), "Desktop"))
-        p = diagnostics.create_package(self.win.app, desk if desk.is_dir() else self.win.config.data_root)
-        self.win.toast(t("Pacchetto diagnostico creato sul Desktop."), "success",
-                       action=(t("Mostra"), lambda: os.startfile(str(p.parent))))
+        dest = desk if desk.is_dir() else self.win.config.data_root
+        try:
+            p = diagnostics.create_package(self.win.app, dest)
+        except Exception as exc:  # noqa: BLE001
+            self.win.toast(t("Pacchetto diagnostico non creato: {e}", e=exc), "error")
+            return None
+        self.win.toast(t("Pacchetto diagnostico creato sul Desktop.") if dest == desk else
+                       t("Pacchetto diagnostico creato in {d}.", d=dest), "success",
+                       action=(t("Mostra"), lambda: self.win.open_path(p.parent)))
         return p
 
     def report_issue(self) -> None:
-        self.diag()
+        package = self.diag()
         webbrowser.open(diagnostics.issue_url(self.win.app))
-        self.win.toast(t("Allega alla segnalazione il pacchetto diagnostico appena creato sul Desktop."), "info")
+        if package is not None:
+            self.win.toast(t("Allega alla segnalazione il file {f} appena creato.", f=package.name), "info")

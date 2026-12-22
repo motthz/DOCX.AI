@@ -141,7 +141,7 @@ class ContextService:
         """
         if not operator_description:
             return []
-        rows = self.db.list_reports(module_id=mod.id, status="approved", limit=400)
+        rows = self.db.list_approved_reports(mod.id, limit=400)
         if not rows:
             return []
         query_tokens = set(_tokens(operator_description))

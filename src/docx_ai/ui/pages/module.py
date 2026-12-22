@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Any
@@ -13,7 +12,7 @@ from ...llm import field_semantics as fs
 from ..design import C, GAP, font
 from ..i18n import t
 from ..icons import icon
-from ..widgets import Card, Chip, EmptyState, button, label, scrollable
+from ..widgets import Card, Chip, EmptyState, autowrap, button, label, scrollable
 
 
 # tipi JSON dello schema mostrati con nomi comprensibili
@@ -70,7 +69,7 @@ class ModulePage(ctk.CTkFrame):
         head.pack(fill="x")
         label(head, mod.name, kind="h1").pack(side="left")
         Chip(head, f"v{mod.version}", "info").pack(side="left", padx=10, pady=(6, 0))
-        label(self.page, mod.description or t("Nessuna descrizione."), muted=True, wraplength=900).pack(
+        autowrap(label(self.page, mod.description or t("Nessuna descrizione."), muted=True, wraplength=900)).pack(
             fill="x", pady=(2, 4))
         dt = ctk.CTkFrame(self.page, fg_color="transparent")
         dt.pack(fill="x", pady=(0, 12))
@@ -121,7 +120,7 @@ class ModulePage(ctk.CTkFrame):
                 t("ora") if sem == "time" else t(TYPE_LABELS.get(str(typ), str(typ)))
             Chip(r, kind + (" · " + t("obbligatorio") if name in req else ""), "neutral").pack(side="right")
             if (spec or {}).get("description"):
-                label(fields.body, spec["description"], kind="caption", muted=True, wraplength=520).pack(
+                autowrap(label(fields.body, spec["description"], kind="caption", muted=True, wraplength=520)).pack(
                     fill="x", padx=(2, 0))
 
         tools = Card(grid)
@@ -130,8 +129,8 @@ class ModulePage(ctk.CTkFrame):
         label(tb, t("Strumenti"), kind="h4").pack(anchor="w", pady=(0, 6))
         button(tb, t("Editor visuale: trascina i campi"), self.edit_template, icon_name="mouse-pointer-click",
                kind="primary", anchor="w", height=40).pack(fill="x", pady=(0, 2))
-        label(tb, t("Metti i campi da compilare direttamente nel documento, trascinandoli."), kind="caption",
-              muted=True, wraplength=300).pack(anchor="w", pady=(0, 8))
+        autowrap(label(tb, t("Metti i campi da compilare direttamente nel documento, trascinandoli."), kind="caption",
+                       muted=True, wraplength=300)).pack(fill="x", pady=(0, 8))
         items = [
             ("table", t("Elenco campi (avanzato)"), self.edit_schema),
             ("list", t("Mappatura celle Excel (avanzato)"), self.edit_mapping),
@@ -155,17 +154,24 @@ class ModulePage(ctk.CTkFrame):
     # ------------------------------------------------------------------
     def _open(self, p: Path) -> None:
         Path(p).mkdir(parents=True, exist_ok=True)
-        os.startfile(str(p))  # type: ignore[attr-defined]
+        self.win.open_path(p)
 
     def edit_doc_type(self) -> None:
         mod = self.win.selected
-        dlg = ctk.CTkInputDialog(title=t("Tipo di documento"),
-                                 text=t("Che documento compila questo modulo? (es. verbale di riunione, "
-                                        "richiesta d'acquisto). L'AI lo usa come contesto."))
-        value = dlg.get_input()
-        if value is not None:
+        from ..dialogs.base import TextPrompt
+        from ..dialogs.new_module import DOC_TYPES
+        value = TextPrompt(self.win.root, t("Tipo di documento"),
+                           t("Che documento compila questo modulo? (es. verbale di riunione, "
+                             "richiesta d'acquisto). L'AI lo usa come contesto."),
+                           initial=mod.document_type or "", values=[t(d) for d in DOC_TYPES]).wait()
+        if value is None:
+            return
+        try:
             self.win.mm.set_document_type(mod.slug, value)
-            self.win.refresh_modules(quiet=True)
+        except Exception as exc:  # noqa: BLE001
+            self.win.toast(t("Errore: {e}", e=exc), "error")
+            return
+        self.win.refresh_modules(quiet=True)
 
     def edit_template(self) -> None:
         from ..dialogs.template_editor import open_visual_editor
@@ -209,7 +215,11 @@ class ModulePage(ctk.CTkFrame):
             self.win.toast(t("Modulo esportato."), "success")
 
     def duplicate(self) -> None:
-        mod = self.win.mm.duplicate_module(self.win.selected.slug)
+        try:
+            mod = self.win.mm.duplicate_module(self.win.selected.slug)
+        except Exception as exc:  # noqa: BLE001
+            self.win.toast(t("Duplicazione non riuscita: {e}", e=exc), "error")
+            return
         self.win.refresh_modules(quiet=True)
         self.win.select_module(mod.slug)
         self.win.toast(t("Creata la copia «{n}».", n=mod.name), "success")
@@ -219,7 +229,12 @@ class ModulePage(ctk.CTkFrame):
         if messagebox.askyesno(t("Archivia modulo"), t("Archiviare «{n}»? Non comparirà più nell'elenco; i documenti "
                                                        "restano nello storico. Puoi ripristinarlo da Impostazioni → "
                                                        "Dati e backup.", n=mod.name), parent=self.win.root):
-            self.win.mm.archive_module(mod.slug)
+            try:
+                self.win.mm.archive_module(mod.slug)
+            except Exception as exc:  # noqa: BLE001 - es. un file del modulo aperto in Word
+                self.win.toast(t("Archiviazione non riuscita: {e}", e=exc), "error")
+                return
+            self.win.toast(t("Modulo archiviato: {n}", n=mod.name), "success")
             self.win.selected = None
             self.win.refresh_modules(quiet=True)
 

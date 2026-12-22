@@ -8,16 +8,26 @@ from typing import Any, Dict, List
 
 import customtkinter as ctk
 
+from ...numformat import format_number, format_when
 from ..design import C, font
-from ..i18n import t
+from ..i18n import current_language, t
 from ..widgets import button, label
 from .base import Dialog
 
 
 def _fmt(v: Any) -> str:
-    if isinstance(v, (list, dict)):
-        return json.dumps(v, ensure_ascii=False)
-    return "" if v is None else str(v)
+    """Valore di un campo come si legge nel documento (non in formato JSON)."""
+    if isinstance(v, bool):
+        return t("Sì") if v else t("No")
+    if isinstance(v, list):
+        return "\n".join(_fmt(x) for x in v)
+    if isinstance(v, dict):
+        return "; ".join(f"{k.replace('_', ' ')}: {_fmt(x)}" for k, x in v.items())
+    if v is None or v == "NON_SPECIFICATO":
+        return ""
+    if isinstance(v, str):
+        return format_when(v, time_too=False) if len(v) == 10 else v
+    return format_number(v, decimal="." if current_language() == "en-US" else ",")
 
 
 class VersionsDialog(Dialog):
@@ -30,6 +40,8 @@ class VersionsDialog(Dialog):
         self.report_id = report_id
         self.versions: List[Dict[str, Any]] = win.db.list_report_versions(report_id)
         row = win.db.get_report(report_id) or {}
+        mod = next((m for m in win.modules if m.id == row.get("module_id")), None)
+        self.props = ((mod.schema if mod else None) or {}).get("properties", {})
         self.current = json.loads(row.get("final_json") or row.get("draft_json") or "{}")
 
         self.body.columnconfigure(1, weight=1)
@@ -44,7 +56,7 @@ class VersionsDialog(Dialog):
         for v in self.versions:
             b = ctk.CTkButton(listbox, anchor="w", height=48, fg_color="transparent", hover_color=C["selection"],
                               text_color=C["text"], font=font("small"),
-                              text=f"v{v['version']} · {(v['created_at'] or '')[:16].replace('T', ' ')}\n{v.get('note') or ''}",
+                              text=f"v{v['version']} · {format_when(v['created_at'])}\n{t(v.get('note') or '')}",
                               command=lambda vv=v: self.show(vv))
             b.pack(fill="x", pady=2)
             try:  # testo su due righe allineato a sinistra (Tk centra le righe per default)
@@ -70,12 +82,13 @@ class VersionsDialog(Dialog):
         data = json.loads(v["data_json"])
         keys = list(dict.fromkeys(list(data) + list(self.current)))
         changed = [k for k in keys if _fmt(data.get(k)) != _fmt(self.current.get(k))]
-        label(self.diff, t("{n} campi diversi dalla versione attuale", n=len(changed)) if changed
+        label(self.diff, (t("1 campo diverso dalla versione attuale") if len(changed) == 1 else
+                          t("{n} campi diversi dalla versione attuale", n=len(changed))) if changed
               else t("Identica alla versione attuale"), kind="h4").pack(anchor="w", padx=8, pady=(6, 8))
         for k in changed:
             box = ctk.CTkFrame(self.diff, fg_color=C["surface_alt"], corner_radius=8)
             box.pack(fill="x", padx=8, pady=3)
-            label(box, k.replace("_", " ").capitalize(), kind="small_b").pack(anchor="w", padx=10, pady=(6, 0))
+            label(box, (self.props.get(k) or {}).get("title") or k.replace("_", " ").capitalize(), kind="small_b").pack(anchor="w", padx=10, pady=(6, 0))
             label(box, t("Versione {n}: {v}", n=v["version"], v=_fmt(data.get(k)) or "—"), kind="small",
                   text_color=C["danger"], wraplength=600).pack(anchor="w", padx=10)
             label(box, t("Attuale: {v}", v=_fmt(self.current.get(k)) or "—"), kind="small",
@@ -88,7 +101,8 @@ class VersionsDialog(Dialog):
                 t("Ripristinare la versione {n}? Verrà salvata come nuova versione e il documento dovrà essere riesportato.",
                   n=self.selected["version"]), parent=self):
             return
-        self.win.reports.restore_version(self.report_id, self.selected)
+        self.win.reports.restore_version(self.report_id, self.selected,
+                                         note=t("Ripristino della versione {n}", n=self.selected["version"]))
         self.win.emit("reports")
         self.win.toast(t("Versione ripristinata. Apri il documento per riesportarlo."), "success")
         self.close()

@@ -9,7 +9,21 @@ import customtkinter as ctk
 
 from ..assets import apply_window_icon
 from ..design import C, font
+from ..i18n import t
 from ..icons import icon
+
+
+def restore_grab(window: Optional[tk.Misc]) -> None:
+    """Chiusa una finestra aperta sopra un'altra finestra modale, quella sotto torna modale
+    (altrimenti si poteva lavorare sulla finestra principale con un dialogo ancora aperto)."""
+    if window is None:
+        return
+    try:
+        if window.winfo_exists():
+            window.grab_set()
+            window.focus_set()
+    except tk.TclError:
+        pass
 
 
 class Dialog(ctk.CTkToplevel):
@@ -52,6 +66,7 @@ class Dialog(ctk.CTkToplevel):
         self.protocol("WM_DELETE_WINDOW", self.cancel)
         self._size = (width, height)
         self._modal = modal
+        self._prev_grab: Optional[tk.Misc] = None
         self.after(10, self._present)
 
     def _present(self) -> None:
@@ -78,16 +93,19 @@ class Dialog(ctk.CTkToplevel):
         except tk.TclError:
             return
         if self._modal:
-            try:
-                self.grab_set()
-            except tk.TclError:
-                self.after(100, self._regrab)
+            self._regrab(retry=True)
 
-    def _regrab(self) -> None:
+    def _regrab(self, retry: bool = False) -> None:
         try:
+            current = self.grab_current()
+            if current is not None and current is not self:
+                if str(current).startswith(str(self) + "."):
+                    return  # sopra c'e' gia' un'altra finestra aperta da questa
+                self._prev_grab = current
             self.grab_set()
-        except tk.TclError:
-            pass
+        except (tk.TclError, KeyError):
+            if retry:
+                self.after(100, self._regrab)
 
     def _revert_withdraw_after_windows_set_titlebar_color(self) -> None:
         # CustomTkinter su Windows mostra la finestra ~200 ms dopo la creazione: se nel
@@ -109,7 +127,32 @@ class Dialog(ctk.CTkToplevel):
         except tk.TclError:
             pass
         self.destroy()
+        restore_grab(self._prev_grab)
 
     def wait(self):
         self.master.wait_window(self)
         return self.result
+
+
+class TextPrompt(Dialog):
+    """Richiesta di un testo breve, con il valore attuale e suggerimenti facoltativi."""
+
+    def __init__(self, master: tk.Misc, title: str, text: str, *, initial: str = "",
+                 values: Optional[list] = None):
+        super().__init__(master, title, width=540, height=270, subtitle=text, resizable=False)
+        from ..widgets import button
+        if values:
+            self.entry = ctk.CTkComboBox(self.body, values=values, height=34)
+            self.entry.set(initial)
+        else:
+            self.entry = ctk.CTkEntry(self.body, height=34)
+            self.entry.insert(0, initial)
+        self.entry.pack(fill="x", pady=8)
+        button(self.footer, t("OK"), self._ok, kind="primary").pack(side="right", padx=(8, 20), pady=12)
+        button(self.footer, t("Annulla"), self.cancel).pack(side="right", pady=12)
+        self.bind("<Return>", lambda e: self._ok())
+        self.after(350, self.entry.focus_set)
+
+    def _ok(self) -> None:
+        self.result = self.entry.get().strip()
+        self.close()

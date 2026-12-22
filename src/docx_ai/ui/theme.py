@@ -316,8 +316,8 @@ class RoundedCard(tk.Frame):
         try:
             pad_total = self._pad * 2
             shadow_off = self._shadow_offset
-            needed_h = (self.content.winfo_reqheight() + pad_total
-                        + shadow_off)
+            needed_h = (self.content.winfo_reqheight() + self._pad
+                        + shadow_off + 2)
             # This is the *requested* size: the geometry manager may still
             # stretch the card (sticky/fill), but never below its content.
             if int(self.canvas.cget("height")) != needed_h:
@@ -831,7 +831,7 @@ class ModernTheme:
         # Hero button
         s.configure("Hero.TButton",
                     background=c["primary_600"],
-                    foreground=c["white"],
+                    foreground="#ffffff",
                     font=FONTS["btn_lg"],
                     padding=(28, 16),
                     relief="flat",
@@ -844,7 +844,7 @@ class ModernTheme:
         # Accent standard
         s.configure("Accent.TButton",
                     background=c["primary_600"],
-                    foreground=c["white"],
+                    foreground="#ffffff",
                     font=FONTS["btn"],
                     padding=(16, 9),
                     relief="flat",
@@ -855,10 +855,27 @@ class ModernTheme:
                           ("pressed", c["primary_800"]),
                           ("disabled", c["slate_300"])])
 
+        # Azione principale e pulsanti normali: "Primary" e "Secondary" erano usati dalle
+        # finestre ma non definiti, e tutti i pulsanti sembravano semplice testo
+        s.configure("Primary.TButton", background=c["primary_600"], foreground="#ffffff",
+                    font=FONTS["btn"], padding=(16, 9), relief="flat", borderwidth=1,
+                    bordercolor=c["primary_600"], lightcolor=c["primary_600"], darkcolor=c["primary_600"])
+        s.map("Primary.TButton",
+              background=[("disabled", c["slate_300"]), ("pressed", "#1e40af"), ("active", "#1d4ed8")],
+              foreground=[("disabled", c["slate_500"])],
+              bordercolor=[("disabled", c["slate_300"])])
+        for name in ("TButton", "Secondary.TButton"):
+            s.configure(name, background=c["white"], foreground=c["slate_800"], font=FONTS["btn"],
+                        padding=(12, 8), width=0, relief="raised", borderwidth=1, bordercolor=c["slate_300"],
+                        lightcolor=c["white"], darkcolor=c["white"], focuscolor=c["primary_400"])
+            s.map(name,
+                  background=[("disabled", c["slate_100"]), ("active", c["slate_100"])],
+                  foreground=[("disabled", c["slate_400"])])
+
         # Success button
         s.configure("Success.TButton",
                     background=c["success_600"],
-                    foreground=c["white"],
+                    foreground="#ffffff",
                     font=FONTS["btn"],
                     padding=(16, 9), relief="flat", borderwidth=0)
         s.map("Success.TButton",
@@ -868,7 +885,7 @@ class ModernTheme:
         # Danger button
         s.configure("Danger.TButton",
                     background=c["danger_600"],
-                    foreground=c["white"],
+                    foreground="#ffffff",
                     font=FONTS["btn"],
                     padding=(16, 9), relief="flat", borderwidth=0)
         s.map("Danger.TButton",
@@ -973,7 +990,7 @@ class ModernTheme:
                     background=c["slate_100"],
                     foreground=c["slate_600"],
                     font=(FONT_FAMILY, 10, "bold"),
-                    padding=(24, 12),
+                    padding=(18, 8),
                     borderwidth=0)
         s.map("TNotebook.Tab",
               background=[("selected", c["white"]),
@@ -1099,7 +1116,7 @@ class ModernTheme:
         base = {
             "bg": background or c["white"],
             "fg": c["slate_900"],
-            "font": FONTS["mono"] if multiline else FONTS["body"],
+            "font": FONTS["body"],
             "bd": 0,
             "highlightthickness": 1,
             "highlightbackground": c["slate_300"],
@@ -1251,6 +1268,10 @@ _INSTANCE: Optional[ModernTheme] = None
 def apply_theme(root) -> ModernTheme:
     global _INSTANCE
     _INSTANCE = ModernTheme(root)
+    if isinstance(root, tk.Toplevel):  # il grigio predefinito di Tk si vedeva attorno ai riquadri
+        root.configure(bg=COLORS["bg"])
+        from .design import effective_mode, set_dark_titlebar
+        set_dark_titlebar(root, effective_mode() == "dark")
     return _INSTANCE
 
 
@@ -1354,6 +1375,20 @@ class Tooltip:
 # ============================================================
 # center_window — centra un Toplevel sullo schermo principale
 # ============================================================
+
+def dialog_keys(win: tk.Misc, close: Callable[[], Any]) -> None:
+    """Esc chiude la finestra (come promette la guida) e la chiusura con la X passa dagli
+    stessi controlli del pulsante. Con un menu a tendina aperto Esc chiude solo il menu."""
+    def _esc(event: Any) -> None:
+        try:
+            if str(event.widget).endswith(".popdown.f.l") or event.widget.winfo_toplevel() is not win:
+                return
+        except (tk.TclError, AttributeError, KeyError):
+            return
+        close()
+    win.bind("<Escape>", _esc, add="+")
+    win.protocol("WM_DELETE_WINDOW", close)  # type: ignore[attr-defined]
+
 
 def center_window(win: tk.Misc,
                   w: Optional[int] = None,

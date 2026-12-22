@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
 from typing import Any
@@ -80,7 +81,20 @@ class OcrDialog(Dialog):
             except Exception as exc:  # noqa: BLE001
                 text = t("[errore: {e}]", e=exc)
             parts.append(f"=== {f.name} ===\n{text.strip()}\n")
-        self.after(0, lambda: self._done("\n".join(parts)))
+        self._ui(lambda: self._done("\n".join(parts)))
+
+    def _ui(self, fn) -> None:
+        """Esegue nel thread dell'interfaccia, se la finestra e' ancora aperta."""
+        def run() -> None:
+            try:
+                if self.winfo_exists():
+                    fn()
+            except tk.TclError:
+                pass
+        try:
+            self.win.root.after(0, run)
+        except (tk.TclError, RuntimeError):
+            pass
 
     def _done(self, text: str, *, advanced: bool = False) -> None:
         msg = t("Completato")
@@ -118,7 +132,7 @@ class OcrDialog(Dialog):
                     texts = []
                     total = len(pages)
                     for i, img in enumerate(pages, 1):
-                        self.after(0, lambda n=f.name, i=i, k=total: self.status.configure(
+                        self._ui(lambda n=f.name, i=i, k=total: self.status.configure(
                             text=t("Lettura avanzata: {f} (pagina {i}/{k})…", f=n, i=i, k=k)))
                         texts.append(reader.read(img))
                     text = "\n\n".join(texts)
@@ -128,14 +142,24 @@ class OcrDialog(Dialog):
         finally:
             import shutil
             shutil.rmtree(tmp, ignore_errors=True)
-        self.after(0, lambda: self._done("\n".join(parts), advanced=True))
+        self._ui(lambda: self._done("\n".join(parts), advanced=True))
+
+    def _need_text(self) -> bool:
+        if self.out.get("1.0", "end").strip():
+            return True
+        self.win.toast(t("Non c'è ancora nessun testo: scegli prima un'immagine o un PDF."), "warning")
+        return False
 
     def copy(self) -> None:
+        if not self._need_text():
+            return
         self.clipboard_clear()
-        self.clipboard_append(self.out.get("1.0", "end"))
+        self.clipboard_append(self.out.get("1.0", "end").strip())
         self.win.toast(t("Testo copiato."), "success")
 
     def to_report(self) -> None:
+        if not self._need_text():
+            return
         import re
         page = self.win.page("report")
         text = "\n".join(ln for ln in self.out.get("1.0", "end").splitlines()

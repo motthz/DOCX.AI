@@ -882,6 +882,14 @@ class Database:
             cur = self._conn.execute(sql, params)
             return [_row_to_dict(r) for r in cur.fetchall()]
 
+    def list_approved_reports(self, module_id: Optional[int], limit: int = 200) -> List[Dict[str, Any]]:
+        """Documenti confermati dall'utente (approvati o gia' esportati), dal piu' recente."""
+        with self._lock:
+            cur = self._conn.execute(
+                "SELECT * FROM reports WHERE module_id = ? AND status IN ('approved', 'exported') "
+                "ORDER BY COALESCE(approved_at, created_at) DESC, id DESC LIMIT ?", (module_id, limit))
+            return [_row_to_dict(r) for r in cur.fetchall()]
+
     # ----- Tags many-to-many -----
     def add_tag(self, name: str, color: str = "#60a5fa") -> int:
         with self.transaction() as conn:
