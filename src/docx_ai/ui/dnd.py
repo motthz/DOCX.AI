@@ -117,6 +117,15 @@ class DragController:
             return None
         path = str(under)
         best = None
+        if self._ghost is not None and path.startswith(str(self._ghost)):
+            # il puntatore ha raggiunto l'etichetta che lo segue: vale cio' che sta sotto,
+            # altrimenti la cella non si evidenziava e il punto sembrava non valido
+            for t in self.targets:
+                w = t["w"]
+                if w.winfo_ismapped() and 0 <= x - w.winfo_rootx() < w.winfo_width() \
+                        and 0 <= y - w.winfo_rooty() < w.winfo_height():
+                    return t
+            return None
         for t in self.targets:
             try:
                 wp = str(t["w"])

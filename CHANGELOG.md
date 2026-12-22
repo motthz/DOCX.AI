@@ -6,6 +6,34 @@ fonte: `src/docx_ai/__init__.py`.
 
 ## [Non rilasciato]
 
+Audit completo dell'interfaccia usata come un utente: ogni pagina, finestra e menu, con tema chiaro e
+scuro, in italiano e in inglese, testo da 80% a 130%.
+
+### Aggiunto
+- **Editor dei campi più semplice**: una finestra sola per nome, descrizione, valori ammessi e
+  obbligatorietà, il tipo *Data* e il pulsante *Modifica campo*.
+- **Celle Excel**: tipi con nomi leggibili, *Aggiungi campi mancanti* ed *Elimina selezionati*.
+- In revisione un avviso elenca i campi obbligatori ancora vuoti prima di approvare.
+
+### Corretto
+- **L'app poteva bloccarsi** aprendo un modulo da Home, quando un'etichetta era larga quasi quanto lo spazio.
+- **Esportazione PDF**: falliva con le note del revisore e con testi contenenti `<` o `&`; le celle
+  lunghe uscivano dalla tabella, le lettere accentate di altre lingue mancavano. Ora usa i nomi dei
+  campi, le date gg/mm/aaaa e la lingua scelta.
+- **Numeri e date** letti e mostrati all'italiana ("1.234,50", "05/10/2026") in tutta l'app; voci degli
+  elenchi senza trattini bassi.
+- **Importazione da tabella**: colonne con lo stesso titolo, testi su più righe e importi con simboli.
+- **Modifica documenti con AI**: formattazione e tabelle restano al loro posto; i documenti lunghi non
+  perdono più la parte finale.
+- **Moduli**: la copia ha un nome riconoscibile e non eredita lo storico; le versioni vecchie sono
+  eliminate nell'ordine giusto; i documenti esportati contano come approvati.
+- **Editor visuale**: la cella di arrivo si evidenzia sempre durante il trascinamento, in arancione se
+  contiene già un altro campo; nell'anteprima non spariscono più pezzi di righe.
+- **Finestre e testi**: pulsanti fuori schermo o coperti, testi tagliati, barre di scorrimento inutili,
+  colori poco leggibili nel tema scuro, avvisi ripetuti che riempivano la finestra, voci non tradotte.
+- **Testo da scansione** dice quando non trova testo; **Guida** aggiornata, con elenchi e tabelle
+  impaginati e ricerca che passa da un risultato al successivo.
+
 ## [0.11.0] - 2026-10-16
 
 ### Aggiunto
