@@ -90,7 +90,7 @@ class ModulePage(ctk.CTkFrame):
         Chip(chips, t("Template {ext}", ext=mod.template_type.upper()) if tpl_ok else t("Template mancante"),
              "info" if tpl_ok else "danger").pack(side="left", padx=(0, 6))
         n_fields = len((mod.schema or {}).get("properties", {}))
-        Chip(chips, t("{n} campi", n=n_fields), "neutral").pack(side="left")
+        Chip(chips, t("1 campo") if n_fields == 1 else t("{n} campi", n=n_fields), "neutral").pack(side="left")
         if n_fields == 0 and tpl_ok:
             hint = Card(self.page, soft=True)
             hint.pack(fill="x", pady=(0, 14))
@@ -109,6 +109,8 @@ class ModulePage(ctk.CTkFrame):
         fields.grid(row=0, column=0, sticky="nsew", padx=(0, GAP // 2))
         label(fields.body, t("Campi compilati dall'AI"), kind="h4").pack(anchor="w")
         req = set((mod.schema or {}).get("required", []))
+        if n_fields == 0:
+            label(fields.body, t("Nessun campo."), muted=True).pack(anchor="w", pady=8)
         for name, spec in (mod.schema or {}).get("properties", {}).items():
             r = ctk.CTkFrame(fields.body, fg_color="transparent")
             r.pack(fill="x", pady=2)
@@ -133,7 +135,7 @@ class ModulePage(ctk.CTkFrame):
                        muted=True, wraplength=300)).pack(fill="x", pady=(0, 8))
         items = [
             ("table", t("Elenco campi (avanzato)"), self.edit_schema),
-            ("list", t("Mappatura celle Excel (avanzato)"), self.edit_mapping),
+            ("list", t("Celle Excel (avanzato)"), self.edit_mapping),
             ("shield-check", t("Regole AI del modulo"), self.edit_rules),
             ("upload", t("Esporta modulo (ZIP)"), self.export_zip),
             ("copy", t("Duplica modulo"), self.duplicate),

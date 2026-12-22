@@ -34,7 +34,7 @@ from ..module_manager import LoadedModule, ModuleManager
 from ..llm import field_semantics as fs
 from ..numformat import enum_label, format_number, parse_number
 from .i18n import current_language, t
-from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys
+from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys, px
 
 
 LOG = logging.getLogger(__name__)
@@ -154,7 +154,7 @@ class _ToolWindow(tk.Toplevel):
         apply_theme(self)
         self.title(title)
         self.minsize(*(min(m, int(s * 0.88)) for m, s in
-                       zip(minsize, (self.winfo_screenwidth(), self.winfo_screenheight()))))
+                       zip((px(self, v) for v in minsize), (self.winfo_screenwidth(), self.winfo_screenheight()))))
         center_window(self, *size)
         self.transient(master)
         self._unsaved = False
@@ -229,7 +229,7 @@ class DocumentCreationDialog(_ToolWindow):
                  rules_manager: RulesManager,
                  output_dir_root: Path,
                  modules: Optional[ModuleManager] = None):
-        super().__init__(master, "Creazione documento — DOCX.AI", (900, 680), (820, 600))
+        super().__init__(master, t("Creazione documento") + " — DOCX.AI", (900, 680), (820, 600))
         self.generator = generator
         self.rules_manager = rules_manager
         self.output_dir_root = output_dir_root
@@ -244,8 +244,8 @@ class DocumentCreationDialog(_ToolWindow):
 
     # --------------------------------------------------------------
     def _build_ui(self) -> None:
-        _solid_header(self, "Creazione documento",
-                      "Crea una bozza di documento aziendale partendo dai riferimenti selezionati.")
+        _solid_header(self, t("Creazione documento"),
+                      t("Crea una bozza di documento aziendale partendo dai riferimenti selezionati."))
 
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=16, pady=12)
@@ -490,7 +490,7 @@ class DocumentModificationDialog(_ToolWindow):
                  modifier: DocumentModifier,
                  loader: DocumentLoader,
                  output_dir_root: Path):
-        super().__init__(master, "Modifica documento — DOCX.AI", (1000, 720), (900, 640))
+        super().__init__(master, t("Modifica documento") + " — DOCX.AI", (1000, 720), (900, 640))
         self.modifier = modifier
         self.loader = loader
         self.output_dir_root = output_dir_root
@@ -519,8 +519,8 @@ class DocumentModificationDialog(_ToolWindow):
             self.callig_font_var.set(self._callig_handwriting_fonts[0])
 
     def _build_ui(self) -> None:
-        _solid_header(self, "Modifica documento",
-                      "Carica un documento o una scansione, descrivi le modifiche e genera la nuova versione.")
+        _solid_header(self, t("Modifica documento"),
+                      t("Carica un documento o una scansione, descrivi le modifiche e genera la nuova versione."))
 
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=16, pady=12)
@@ -748,7 +748,7 @@ class DocumentModificationDialog(_ToolWindow):
             if then is not None:
                 then()
         self._start(t("Lettura del documento…"))
-        _BackgroundWorker(self, "Lettura del documento", path.name,
+        _BackgroundWorker(self, t("Lettura del documento"), path.name,
                           target=lambda progress_cb=None: self.loader.load_file(path), on_done=_done)
 
     def _show_loaded(self, path: Path, doc: Any) -> None:
@@ -821,8 +821,8 @@ class DocumentModificationDialog(_ToolWindow):
             self._nb.select(self.tab_new)
             self.lbl_status.configure(text="✓  " + t("Bozza di modifica generata"))
         self._start(t("Applicazione modifiche…"))
-        _BackgroundWorker(self, "Modifica documento",
-                          "Analisi e applicazione modifiche…",
+        _BackgroundWorker(self, t("Modifica documento"),
+                          t("Analisi e applicazione modifiche…"),
                           target=_worker, on_done=_done)
 
     # ================================================================
@@ -930,7 +930,7 @@ class AuditDialog(_ToolWindow):
     def __init__(self, master,
                  audit_engine: AuditEngine,
                  output_dir_root: Path):
-        super().__init__(master, "Audit documenti — DOCX.AI", (1060, 760), (960, 680))
+        super().__init__(master, t("Audit documenti") + " — DOCX.AI", (1060, 760), (960, 680))
         self.engine = audit_engine
         self.output_dir_root = output_dir_root
         self._last_report: Optional[AuditReport] = None
@@ -942,8 +942,8 @@ class AuditDialog(_ToolWindow):
         self._build_ui()
 
     def _build_ui(self):
-        _solid_header(self, "Audit documenti",
-                      "Analisi automatica di criticità, incoerenze, tracciabilità.")
+        _solid_header(self, t("Audit documenti"),
+                      t("Analisi automatica di criticità, incoerenze, tracciabilità."))
 
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=16, pady=12)
@@ -1114,8 +1114,8 @@ class AuditDialog(_ToolWindow):
                 text="✓  " + t("Audit completato — criticità: {n}, file analizzati: {m}.",
                                n=len(report.findings), m=len(docs)))
         self._start(t("Analisi pacchetto documentale…"))
-        _BackgroundWorker(self, "Audit documenti",
-                          "Avvio analisi critica dei documenti…",
+        _BackgroundWorker(self, t("Audit documenti"),
+                          t("Avvio analisi critica dei documenti…"),
                           target=_worker, on_done=_done)
 
     def _severity(self, code: str) -> str:
@@ -1211,7 +1211,7 @@ class SmartFillDialog(_ToolWindow):
                  rules_manager: RulesManager,
                  module_manager: ModuleManager,
                  output_dir_root: Path):
-        super().__init__(master, "Compilazione smart — DOCX.AI", (1020, 760), (900, 640))
+        super().__init__(master, t("Compilazione smart") + " — DOCX.AI", (1020, 760), (900, 640))
         self.engine = smart_fill_engine
         self.rules_manager = rules_manager
         self.mm = module_manager
@@ -1226,8 +1226,8 @@ class SmartFillDialog(_ToolWindow):
         self._build_ui()
 
     def _build_ui(self):
-        _solid_header(self, "Compilazione smart da documenti",
-                      "Compila il modulo leggendo informazioni da PDF/DOCX/XLSX/immagini.")
+        _solid_header(self, t("Compilazione smart da documenti"),
+                      t("Compila il modulo leggendo informazioni da PDF/DOCX/XLSX/immagini."))
 
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=16, pady=12)
@@ -1562,8 +1562,8 @@ class SmartFillDialog(_ToolWindow):
                 self.btn_use.pack(side="right", padx=(0, 8))
                 self.btn_use.configure(state="normal")
         self._start(t("Compilazione smart in corso…"))
-        _BackgroundWorker(self, "Compilazione smart",
-                          "Analisi documenti e campi del modulo…",
+        _BackgroundWorker(self, t("Compilazione smart"),
+                          t("Analisi documenti e campi del modulo…"),
                           target=_worker, on_done=_done)
 
     def _on_save(self):

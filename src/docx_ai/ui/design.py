@@ -179,10 +179,26 @@ def set_dark_titlebar(window: tk.Misc, dark: bool) -> None:
         pass
 
 
-def set_ui_scale(factor: float) -> None:
+MIN_SIZE = (1050, 560)  # finestra minima al 100%
+
+
+def set_ui_scale(factor: float, root: Optional[tk.Misc] = None) -> None:
     """Dimensione del testo/interfaccia regolabile (accessibilita')."""
     factor = max(0.8, min(1.6, float(factor)))
     ctk.set_widget_scaling(factor)
+    legacy.set_font_scale(factor, max(1.0, screen_room(root)[1] / 700) if root is not None else 9.0)
+
+
+def screen_room(root: tk.Misc) -> Tuple[float, float]:
+    """Spazio utile dello schermo nelle unita' di CustomTkinter (tolti zoom di Windows e barra)."""
+    dpi = ctk.ScalingTracker.get_window_scaling(root) or 1.0
+    return root.winfo_screenwidth() / dpi, (root.winfo_screenheight() - 70) / dpi
+
+
+def max_ui_scale(root: tk.Misc) -> float:
+    """Ingrandimento massimo con cui la finestra ci sta ancora: oltre, le schede in alto
+    (Impostazioni compresa) uscivano dallo schermo e non si poteva piu' tornare indietro."""
+    return max(1.0, min(1.6, int(screen_room(root)[0] / MIN_SIZE[0] * 10 + 1e-6) / 10))
 
 
 def user_scale() -> float:

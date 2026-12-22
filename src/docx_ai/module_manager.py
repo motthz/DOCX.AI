@@ -254,7 +254,7 @@ class ModuleManager:
             "version": "1.0.0",
             "description": (
                 description
-                or f"Modulo creato da template {template_file.name} ({len(phs)} placeholder rilevati)"
+                or f"Creato dal file {template_file.name}"
             ),
             "template_type": ext,
             "created_at": created_at,
@@ -507,12 +507,19 @@ class ModuleManager:
             candidate = safe_slug(f"{base_slug}-{i}")
             i += 1
         dest = safe_resolve_name(self.workspace, candidate, allow_subdirs=False)
-        shutil.copytree(mod.folder_path, dest, symlinks=False)
+        # la copia riparte da zero: storico e versioni precedenti restano al modulo originale
+        shutil.copytree(mod.folder_path, dest, symlinks=False, ignore=shutil.ignore_patterns("_versions"))
+        for old in (dest / "03_storico").glob("*"):
+            shutil.rmtree(old, ignore_errors=True) if old.is_dir() else old.unlink()
         # Update module.json name/slug/version
         mod_json_path = dest / "module.json"
         m = json.loads(mod_json_path.read_text(encoding="utf-8"))
         old_name = m.get("name", mod.name)
-        m["name"] = f"{old_name} (Copia {time.strftime('%Y-%m-%d %H:%M')})"
+        used = {x.name for x in self.list_modules()}
+        n = 1
+        while (new_name := f"{old_name} (copia{'' if n == 1 else f' {n}'})") in used:
+            n += 1
+        m["name"] = new_name
         m["slug"] = candidate
         mod_json_path.write_text(json.dumps(m, indent=2, ensure_ascii=False), encoding="utf-8")
         schema_path = dest / "schema.json"
@@ -696,7 +703,9 @@ class ModuleManager:
         if not version_dir.exists():
             return
         try:
-            dirs = sorted([d for d in version_dir.iterdir() if d.is_dir() and d.name.startswith("v")])
+            # per numero, non per testo: "v1.0.10" viene dopo "v1.0.9"
+            dirs = sorted((d for d in version_dir.iterdir() if d.is_dir() and d.name.startswith("v")),
+                          key=lambda d: [int(x) for x in re.findall(r"\d+", d.name)])
         except OSError:
             return
         if len(dirs) > keep:

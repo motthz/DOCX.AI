@@ -239,13 +239,14 @@ class FileDropZone(ctk.CTkFrame):
                          corner_radius=12, height=height)
         self._C = C
         inner = ctk.CTkFrame(self, fg_color="transparent")
-        inner.place(relx=0.5, rely=0.5, anchor="center")
-        ctk.CTkLabel(inner, text="", image=icon(icon_name, 30, "primary")).pack()
+        # pack e non place: il riquadro cresce col contenuto (con place l'icona e il pulsante uscivano dal bordo)
+        inner.pack(expand=True, padx=12, pady=8)
+        ctk.CTkLabel(inner, text="", image=icon(icon_name, 24, "primary"), height=26).pack()
         self.title = ctk.CTkLabel(inner, text=text, font=font("body_b"), text_color=C["text"])
-        self.title.pack(pady=(4, 0))
+        self.title.pack()
         self.hint = ctk.CTkLabel(inner, text=hint, font=font("small"), text_color=C["text_muted"])
         self.hint.pack()
-        button(inner, button_text, on_pick, icon_name="folder-open", height=30).pack(pady=(8, 0))
+        button(inner, button_text, on_pick, icon_name="folder-open", height=30).pack(pady=(4, 0))
         self.drop_enabled = enable_file_drop(self, on_files, on_enter=lambda: self.highlight(True),
                                              on_leave=lambda: self.highlight(False))
         for w in (inner, *inner.winfo_children()):

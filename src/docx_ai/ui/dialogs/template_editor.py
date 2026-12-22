@@ -276,7 +276,7 @@ class _VisualEditor(Dialog):
         props = self.schema.get("properties", {})
         used = self.placements()
         todo = [k for k in props if not used.get(k)]
-        msg = t("{n} campi", n=len(props))
+        msg = t("1 campo") if len(props) == 1 else t("{n} campi", n=len(props))
         if todo:
             msg += " · " + t("{n} ancora da mettere nel documento", n=len(todo))
         if self.dirty:
@@ -1073,7 +1073,7 @@ class TemplateEditor(_VisualEditor):
         if schema != (self.mod.schema or {}):
             self.win.mm.bump_version(self.mod.slug, new_schema=schema)
         self.win.refresh_modules(quiet=True)
-        self.win.toast(t("Modulo salvato (copia precedente in _versions)."), "success")
+        self.win.toast(t("Modulo salvato."), "success")
         self.close()
 
     def open_word(self) -> None:

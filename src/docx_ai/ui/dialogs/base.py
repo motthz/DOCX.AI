@@ -8,7 +8,7 @@ from typing import Optional
 import customtkinter as ctk
 
 from ..assets import apply_window_icon
-from ..design import C, font
+from ..design import C, font, user_scale
 from ..i18n import t
 from ..icons import icon
 
@@ -22,6 +22,23 @@ def restore_grab(window: Optional[tk.Misc]) -> None:
         if window.winfo_exists():
             window.grab_set()
             window.focus_set()
+    except tk.TclError:
+        pass
+
+
+def cancel_pending(win: tk.Misc) -> None:
+    """Annulla i lavori rimandati (after) di una finestra che si chiude. Tkinter riusa i nomi dei
+    comandi: un lavoro rimasto in coda poteva far partire la funzione di un altro controllo."""
+    names, todo = set(), [win]
+    while todo:
+        w = todo.pop()
+        names.update(getattr(w, "_tclCommands", None) or ())
+        todo += w.children.values()
+    try:
+        for job in win.tk.splitlist(win.tk.call("after", "info")):
+            script = win.tk.splitlist(win.tk.call("after", "info", job))[0]
+            if str(script).split(" ")[0].strip("{}") in names:
+                win.tk.call("after", "cancel", job)
     except tk.TclError:
         pass
 
@@ -77,7 +94,8 @@ class Dialog(ctk.CTkToplevel):
         pw, ph = parent.winfo_width(), parent.winfo_height()
         px, py = parent.winfo_rootx(), parent.winfo_rooty()
         sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
-        rw, rh = int(w * scale), int(h * scale)
+        grow = scale * user_scale()  # la finestra cresce insieme alla dimensione del testo
+        rw, rh = int(w * grow), int(h * grow)
         rw, rh = min(rw, sw - 40), min(rh, sh - 80)
         x = max(0, px + (pw - rw) // 2)
         y = max(0, py + (ph - rh) // 3)
@@ -116,6 +134,10 @@ class Dialog(ctk.CTkToplevel):
                 super()._revert_withdraw_after_windows_set_titlebar_color()  # type: ignore[misc]
         except tk.TclError:
             pass
+
+    def destroy(self) -> None:
+        cancel_pending(self)
+        super().destroy()
 
     def cancel(self) -> None:
         self.result = None

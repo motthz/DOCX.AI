@@ -26,7 +26,7 @@ except Exception:  # noqa: BLE001
 
 
 from .i18n import LANGS, current_language, set_language, t
-from .theme import center_window
+from .theme import COLORS, center_window
 
 
 class FirstRunWizard:
@@ -57,11 +57,7 @@ class FirstRunWizard:
         self.master = master
         self.top = tk.Toplevel(master)
         self.top.title("Configura DOCX.AI — prima esecuzione")
-        try:
-            _scale = max(1.0, float(master.tk.call("tk", "scaling")) / 1.333)
-        except Exception:  # noqa: BLE001
-            _scale = 1.0
-        center_window(self.top, int(620 * min(_scale, 1.5)), int(500 * min(_scale, 1.5)))
+        center_window(self.top, 620, 500)
         self.top.resizable(False, False)
         self.top.transient(master)
         self.top.grab_set()
@@ -92,6 +88,7 @@ class FirstRunWizard:
                  bg="#1e293b", fg="#ffffff", font=("Segoe UI", 16, "bold")).pack(anchor="w")
         tk.Label(titles, text="Configurazione guidata iniziale",
                  bg="#1e293b", fg="#93c5fd", font=("Segoe UI", 10)).pack(anchor="w")
+        self.top.configure(bg=COLORS["white"])
         self.progress = ttk.Progressbar(self.top, length=560, mode="determinate", maximum=4)
         self.progress.pack(pady=14)
         self.body = ttk.Frame(self.top, padding=(20, 10))
@@ -126,8 +123,8 @@ class FirstRunWizard:
                   style="Subtle.TLabel", justify="left").pack(anchor="w", pady=(0, 8))
         row = ttk.Frame(f)
         row.pack(fill="x", pady=6)
-        ttk.Entry(row, textvariable=self.workspace, width=60).pack(side="left", fill="x", expand=True, padx=(0, 8))
         ttk.Button(row, text="Sfoglia…", command=self._choose_workspace).pack(side="right")
+        ttk.Entry(row, textvariable=self.workspace, width=20).pack(side="left", fill="x", expand=True, padx=(0, 8))
         return f
 
     def _step3_selftest(self) -> ttk.Frame:

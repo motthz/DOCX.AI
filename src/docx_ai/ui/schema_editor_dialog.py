@@ -20,7 +20,7 @@ except Exception:  # noqa: BLE001
 
 from ..numformat import enum_label
 from .i18n import t
-from .theme import COLORS, apply_theme, center_window, dialog_keys
+from .theme import COLORS, apply_theme, center_window, dialog_keys, px
 
 ALLOWED_TYPES = ("string", "integer", "number", "boolean", "array<string>", "enum")
 
@@ -45,7 +45,7 @@ class SchemaEditorDialog:
         apply_theme(self.top)
         self.top.configure(bg=COLORS["white"])
         center_window(self.top, 980, 580)
-        self.top.minsize(820, 400)
+        self.top.minsize(min(px(self.top, 820), self.top.winfo_width()), min(px(self.top, 400), self.top.winfo_height()))
         self.top.transient(master)
         self._build()
         self._initial = self._collect_schema()
@@ -74,8 +74,8 @@ class SchemaEditorDialog:
         frame.pack(fill="both", expand=True, **pad)
         cols = ("field", "type", "required", "description")
         tv = ttk.Treeview(frame, columns=cols, show="headings")
-        for c, label, w in (("field", "Campo", 260), ("type", "Tipo", 150),
-                            ("required", "Obbl.", 60), ("description", "Descrizione", 420)):
+        for c, label, w in (("field", t("Campo"), 260), ("type", t("Tipo"), 150),
+                            ("required", t("Obbl."), 60), ("description", t("Descrizione"), 420)):
             tv.heading(c, text=label, anchor="w")
             tv.column(c, width=w, anchor="w")
         vsb = ttk.Scrollbar(frame, orient="vertical", command=tv.yview)

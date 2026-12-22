@@ -17,7 +17,7 @@ from typing import Dict, Optional
 
 from ..docintelligence import RulesManager, FEATURE_RULES_FILES, GLOBAL_FEATURE_KEY, FEATURE_LABELS_V2
 from .i18n import t
-from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys
+from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys, px
 
 
 LOG = logging.getLogger(__name__)
@@ -47,9 +47,9 @@ class RulesEditorDialog(tk.Toplevel):
             module_name = module_folder.name
 
         apply_theme(self)
-        self.title("Regole AI — DOCX.AI")
-        self.geometry("820x740")
-        self.minsize(720, 600)
+        self.title(t("Regole AI") + " — DOCX.AI")
+        self.minsize(*(min(px(self, m), int(s * 0.88)) for m, s in (
+            (720, self.winfo_screenwidth()), (600, self.winfo_screenheight()))))
         center_window(self, 820, 740)
         self.transient(master)
         try:
@@ -110,9 +110,9 @@ class RulesEditorDialog(tk.Toplevel):
             font=FONTS["body_sm"], fg=COLORS["muted"], bg=COLORS["card_bg"], anchor="e",
         ).pack(side="right")
 
-        banner = tk.Frame(card_inner, bg=COLORS["danger_50"],
+        banner = tk.Frame(card_inner, bg=COLORS["slate_100"],
                           highlightthickness=1,
-                          highlightbackground=COLORS["danger_300"])
+                          highlightbackground=COLORS["slate_300"])
         banner.pack(fill="x", pady=(0, 10))
         tk.Label(
             banner,
@@ -120,7 +120,7 @@ class RulesEditorDialog(tk.Toplevel):
                 "L'AI segue queste regole ogni volta che compila, ma non può modificarle:\n"
                 "le cambi solo tu, da questa finestra, premendo Salva."
             ),
-            bg=COLORS["danger_50"], fg=COLORS["danger_800"],
+            bg=COLORS["slate_100"], fg=COLORS["text"],
             font=FONTS["body_bold"], justify="left", anchor="w",
             padx=12, pady=8,
         ).pack(fill="x")

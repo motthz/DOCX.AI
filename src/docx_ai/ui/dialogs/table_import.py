@@ -56,16 +56,17 @@ class TableImportDialog(Dialog):
         if not f:
             return
         try:
-            self.table = import_service.read_table(Path(f))
+            table = import_service.read_table(Path(f))
         except Exception as exc:  # noqa: BLE001
             self.win.toast(t("File non leggibile: {e}", e=exc), "error")
             return
-        n_rows = len(self.table.rows)
-        self.file_lbl.configure(text=t("{name} · 1 riga", name=Path(f).name) if n_rows == 1 else
-                                t("{name} · {n} righe", name=Path(f).name, n=n_rows))
-        if not self.table.headers:
+        if not table.headers or not table.rows:  # si tiene la tabella scelta prima, se c'era
             self.win.toast(t("Il file è vuoto: serve una riga di intestazione e almeno una riga di dati."), "warning")
             return
+        self.table = table
+        n_rows = len(table.rows)
+        self.file_lbl.configure(text=t("{name} · 1 riga", name=Path(f).name) if n_rows == 1 else
+                                t("{name} · {n} righe", name=Path(f).name, n=n_rows))
         self._render()
 
     def _render(self) -> None:
@@ -90,7 +91,7 @@ class TableImportDialog(Dialog):
             m.grid(row=i, column=1, sticky="ew", padx=8, pady=3)
             self.menus[field] = m
         n_map = sum(1 for v in mapping.values() if v)
-        self.info.configure(text=t("{n} campi associati automaticamente su {tot}", n=n_map, tot=len(mapping)))
+        self.info.configure(text=t("Campi associati automaticamente: {n} su {tot}", n=n_map, tot=len(mapping)))
         self.go.configure(state="normal" if self.table.rows else "disabled")
 
     def run(self) -> None:

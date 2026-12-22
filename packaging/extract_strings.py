@@ -68,13 +68,17 @@ def extract() -> set:
     from docx_ai.ui.dialogs.new_module import DOC_TYPES
     from docx_ai.ui.dialogs.review import STATUS_CHIP
     from docx_ai.ui.pages.module import TYPE_LABELS
+    from docx_ai.ui.pages.settings import PROFILE_LABELS
+    from docx_ai.ui.schema_editor_dialog import TYPE_LABELS as SCHEMA_TYPES
+    out.update(SCHEMA_TYPES.values())
     out.update(DOC_TYPES)
     out.update(text for text, _tone in STATUS_CHIP.values())
     out.update(TYPE_LABELS.values())
+    out.update(PROFILE_LABELS.values())
     from docx_ai.ui.dialogs.template_editor import KINDS
     out.update(x for name, _ic, example in KINDS.values() for x in (name, example))
-    from docx_ai.llm.ai_installer import EMBEDDING_MODEL, MODELS
-    out.update(info["label"] for info in [*MODELS.values(), *EMBEDDING_MODEL.values()])
+    from docx_ai.llm.ai_installer import EMBEDDING_MODEL, MODELS, VISION_MODEL
+    out.update(info["label"] for info in [*MODELS.values(), *EMBEDDING_MODEL.values(), *VISION_MODEL.values()])
     return out
 
 

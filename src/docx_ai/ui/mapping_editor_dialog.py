@@ -18,7 +18,7 @@ except Exception:  # noqa: BLE001
 from tkinter import messagebox
 
 from .i18n import t
-from .theme import COLORS, apply_theme, center_window, dialog_keys
+from .theme import COLORS, apply_theme, center_window, dialog_keys, px
 
 
 class MappingEditorDialog:
@@ -26,7 +26,7 @@ class MappingEditorDialog:
 
     def __init__(self, master, template_path: Path, mapping: Dict[str, Any],
                  schema: Optional[Dict[str, Any]] = None,
-                 title: str = "Modifica mapping XLSX"):
+                 title: str = "Mappatura celle Excel"):
         self.template_path = Path(template_path)
         self.result = False
         self.new_mapping: Dict[str, Any] = {}
@@ -37,7 +37,7 @@ class MappingEditorDialog:
         apply_theme(self.top)
         self.top.configure(bg=COLORS["white"])
         center_window(self.top, 1080, 640)
-        self.top.minsize(860, 460)
+        self.top.minsize(min(px(self.top, 860), self.top.winfo_width()), min(px(self.top, 460), self.top.winfo_height()))
         self.top.transient(master)
         self._build()
         self._initial = self._rows()
@@ -59,9 +59,9 @@ class MappingEditorDialog:
         left.pack(side="left", fill="both", expand=True, **pad)
         cols = ("field", "type", "sheet", "cell", "sep")
         tv = ttk.Treeview(left, columns=cols, show="headings")
-        for c, label, w in (("field", "Campo", 140), ("type", "Tipo", 90),
-                            ("sheet", "Foglio", 120), ("cell", "Cella", 90),
-                            ("sep", "Sep.", 80)):
+        for c, label, w in (("field", t("Campo"), 140), ("type", t("Tipo"), 90),
+                            ("sheet", t("Foglio"), 120), ("cell", t("Cella"), 90),
+                            ("sep", t("Sep."), 80)):
             tv.heading(c, text=label, anchor="w")
             tv.column(c, width=w, anchor="w")
         vsb = ttk.Scrollbar(left, orient="vertical", command=tv.yview)
