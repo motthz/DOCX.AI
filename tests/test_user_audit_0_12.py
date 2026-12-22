@@ -24,6 +24,24 @@ class TmpCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
 
+class EnglishTests(TmpCase):
+    def test_audit_report_and_errors_follow_language(self):
+        from docx_ai.docintelligence.audit_checks import run_checks
+        from docx_ai.docintelligence.document_loader import LoadedDocument
+        from docx_ai.security import SecurityError, SecurityLimits, validate_extension
+        from docx_ai.ui.i18n import set_language
+        self.addCleanup(set_language, "it-IT")
+        doc = LoadedDocument(path=self.tmp / "pratica.txt", ext=".txt", file_sha256="x", size_bytes=1,
+                             full_text="Data apertura: 10/10/2026\nData chiusura: 01/10/2026\nFirma: ____\n")
+        for lang, title, err in (("it-IT", "pratica.txt: chiusura precedente all'apertura", "Tipo di file non consentito"),
+                                 ("en-US", "pratica.txt: closed before it was opened", "File type not allowed")):
+            set_language(lang)
+            self.assertIn(title, [i.title for i in run_checks([doc])])
+            with self.assertRaises(SecurityError) as cm:
+                validate_extension(Path("x.exe"), SecurityLimits())
+            self.assertIn(err, str(cm.exception))
+
+
 class NumberTests(unittest.TestCase):
     def test_italian_and_english_numbers(self):
         for text, want in (("1.234,50 €", 1234.5), ("1,234.50", 1234.5), ("1.234", 1234.0), ("12,5", 12.5),

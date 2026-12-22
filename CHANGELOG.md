@@ -36,6 +36,8 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
   contiene già un altro campo; nell'anteprima non spariscono più pezzi di righe.
 - **Finestre e testi**: pulsanti fuori schermo o coperti, testi tagliati, barre di scorrimento inutili,
   colori poco leggibili nel tema scuro, avvisi ripetuti che riempivano la finestra, voci non tradotte.
+- **App in inglese**: tradotti anche il report dell'audit documenti, gli avanzamenti e i messaggi d'errore;
+  la guida inglese ha le sue immagini.
 - **Testo da scansione** dice quando non trova testo; **Guida** aggiornata, con elenchi e tabelle
   impaginati e ricerca che passa da un risultato al successivo.
 

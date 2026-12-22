@@ -5,7 +5,7 @@ checklists, quotes, administrative forms…) starting from information written i
 own words. The AI runs **on your PC**: no data is sent to the Internet. Every document
 is always **checked and approved by you** before it is exported.
 
-![Home](img/home.png)
+![Home](img/home-en.png)
 
 ## 1. Getting started
 
@@ -52,14 +52,14 @@ Ready-made examples in `examples/modules`: *Meeting minutes* (DOCX), *Purchase r
 
 ## 4. Review and approval
 
-![Side-by-side review](img/revisione.png)
+![Side-by-side review](img/revisione-en.png)
 
 The review shows **the sources on the left** and **the fields on the right**:
 
 - **Found in the sources**: the value appears in your text or the documents.
 - **To check** (red): numbers, codes, dates, amounts or names **not** found in the
   sources — likely invented by the AI. Always check them.
-- **Inferred**: chosen from a list or yes/no. **Missing**: empty field; if it is
+- **Inferred**: chosen from a list or yes/no. **Written by you**: a value you corrected. **Missing**: empty field; if it is
   required (*), the app reminds you before generating the document.
 
 **Improve text** rewrites long texts clearly without adding facts (and writes an empty
