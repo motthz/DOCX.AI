@@ -178,7 +178,8 @@ class HistoryPage(ctk.CTkFrame):
 
     def clear_filters(self) -> None:
         for e in (self.query, self.date_from, self.date_to, self.field_value):
-            e.delete(0, "end")
+            if e.get():  # svuotando un campo gia' vuoto spariva il suggerimento grigio
+                e.delete(0, "end")
         self.field_menu.set(t("Qualsiasi campo"))
         self.status.set(t("Tutti"))
         self.module.set(t("Tutti i moduli"))
@@ -235,8 +236,10 @@ class HistoryPage(ctk.CTkFrame):
         else:
             self.more_btn.pack_forget()
         if not self.rows:
-            self.empty.place(relx=0.5, rely=0.45, anchor="center")
+            self.tree.configure(show="")  # senza righe le intestazioni finivano sotto l'icona
+            self.empty.place(relx=0.5, rely=0.5, anchor="center")
         else:
+            self.tree.configure(show="headings")
             self.empty.place_forget()
         self._update_actions()
 

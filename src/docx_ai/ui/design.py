@@ -150,6 +150,10 @@ def apply_appearance(mode: str, root: Optional[tk.Misc] = None,
     """Applica il tema ("light" | "dark" | "system") e lo propaga ovunque."""
     mode = mode if mode in ("light", "dark", "system") else "system"
     ctk.set_appearance_mode(mode)
+    if mode == "system":
+        # CustomTkinter legge il tema di Windows solo poco dopo: bordi e finestre Tk prendevano
+        # ancora i colori del tema precedente
+        ctk.AppearanceModeTracker.init_appearance_mode()
     eff = effective_mode()
     legacy.COLORS.clear()
     legacy.COLORS.update(_LEGACY_DARK if eff == "dark" else _LEGACY_LIGHT)
