@@ -54,6 +54,15 @@ def format_when(iso: Any, *, time_too: bool = True) -> str:
     return d.strftime("%d/%m/%Y %H:%M" if time_too and len(text) > 10 else "%d/%m/%Y")
 
 
+def parse_day(text: Any) -> Optional[str]:
+    """"5/10/2026" -> "2026-10-05"; None se non e' solo una data; ValueError se il giorno non esiste."""
+    m = re.fullmatch(r"\s*(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})\s*", str(text or ""))
+    if not m:
+        return None
+    day, month, year = map(int, m.groups())
+    return datetime(year, month, day).strftime("%Y-%m-%d")
+
+
 def enum_label(value: Any) -> str:
     """Voce di un elenco come la legge l'utente: "manutenzione_straordinaria" -> "manutenzione straordinaria"."""
     return "" if value is None else str(value).replace("_", " ")

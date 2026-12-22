@@ -21,7 +21,7 @@ import customtkinter as ctk
 from ...llm.grounding import FieldCheck, GroundingChecker, summarize
 from ...llm.quality_scorer import score as quality_score
 from ...module_manager import LoadedModule
-from ...numformat import enum_label, format_number, parse_number
+from ...numformat import enum_label, format_number, format_when, parse_day, parse_number
 from ..design import C, col, font
 from ..i18n import current_language, t
 from ..widgets import Chip, FitScroll, button, label
@@ -31,12 +31,28 @@ LONG_KEYS = ("note", "descrizione", "diagnosi", "causa", "attivita", "intervento
              "argoment", "decision", "motivazion", "sintesi", "riassunto", "commento", "dettagli", "lavori",
              "relazione", "esito_descr", "conclusion", "ordine_del_giorno", "discussion")
 STATUS_CHIP = {"ok": ("Trovato nelle fonti", "success"), "missing": ("Da verificare", "danger"),
-               "inferred": ("Dedotto", "neutral"), "empty": ("Mancante", "warning")}
+               "inferred": ("Dedotto", "neutral"), "user": ("Scritto da te", "info"), "empty": ("Mancante", "warning")}
 AUTOSAVE_S = 20
 
 
 def _labelize(key: str) -> str:
     return key.replace("_", " ").strip().capitalize()
+
+
+_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _shown_day(value: Any) -> str:
+    """Data dell'AI (2026-10-05) come la scrive l'utente e come esce nel documento: 05/10/2026."""
+    text = str(value)
+    return format_when(text) if _ISO_DAY.fullmatch(text.strip()) else text
+
+
+def _stored_day(text: str) -> str:
+    try:
+        return parse_day(text) or text
+    except ValueError:  # 31/02/2026: resta com'e', l'errore si vede all'approvazione
+        return text
 
 
 def _decimal() -> str:
@@ -132,6 +148,12 @@ class ReviewDialog(Dialog):
                 side="right", pady=12)
         button(self.footer, t("Chiudi"), self.cancel, kind="ghost").pack(side="right", padx=8, pady=12)
 
+        self._edited_key = f"draft_edited.{report_id}"
+        try:  # bozza riaperta: i campi scritti a mano la volta prima
+            self._edited = set(json.loads(self.win.db.get_setting(self._edited_key) or "[]")) if report_id else set()
+        except ValueError:
+            self._edited = set()
+        self._initial = self.collect()  # per distinguere i valori dell'AI da quelli scritti dall'utente
         self._refresh()
         # parte dal primo campo (il focus su un campo puo' far scorrere il modulo a meta')
         self.after(350, lambda: form._parent_canvas.yview_moveto(0))
@@ -152,7 +174,9 @@ class ReviewDialog(Dialog):
         chip.pack(side="right")
         self.chips[key] = chip
         if spec.get("description"):
-            label(row, spec["description"], kind="caption", muted=True, wraplength=560).pack(
+            # la descrizione e' scritta per l'AI: all'utente si chiede la data come la vede nel campo
+            hint = str(spec["description"]).replace("AAAA-MM-GG", t("gg/mm/aaaa"))
+            label(row, hint, kind="caption", muted=True, wraplength=560).pack(
                 fill="x", padx=12)
         holder = ctk.CTkFrame(row, fg_color="transparent")
         holder.pack(fill="x", padx=12, pady=(4, 12))
@@ -197,7 +221,7 @@ class ReviewDialog(Dialog):
             label(holder, hint, kind="caption", muted=True).pack(anchor="w")
             self.widgets[key] = (typ, box)
         else:
-            text = "" if value is None else str(value)
+            text = "" if value is None else _shown_day(value)
             if len(text) > 80 or any(k in key.lower() for k in LONG_KEYS) \
                     or "descri" in str(spec.get("description") or "").lower():
                 box = ctk.CTkTextbox(holder, height=80, wrap="word", border_width=1, border_color=C["border"])
@@ -233,7 +257,8 @@ class ReviewDialog(Dialog):
     def _array_to_text(value: Any) -> str:
         if not isinstance(value, list):
             return ""
-        return "\n".join(" ; ".join(f"{k}={v}" for k, v in item.items()) if isinstance(item, dict) else str(item)
+        return "\n".join(" ; ".join(f"{k}={_shown_day(v)}" for k, v in item.items()) if isinstance(item, dict)
+                         else _shown_day(item)
                          for item in value)
 
     @staticmethod
@@ -248,10 +273,10 @@ class ReviewDialog(Dialog):
                 for part in (p.strip() for p in line.split(";") if p.strip()):
                     if "=" in part:
                         k, v = part.split("=", 1)
-                        obj[k.strip()] = v.strip()
+                        obj[k.strip()] = _stored_day(v.strip())
                 out.append(obj)
             else:
-                out.append(line)
+                out.append(_stored_day(line))
         return out
 
     # ------------------------------------------------------------------ dati
@@ -261,7 +286,14 @@ class ReviewDialog(Dialog):
         if kind == "enum":
             return {enum_label(v): v for v in spec["enum"]}.get(w.get(), w.get())
         if kind == "string":
-            return w.get()
+            raw = w.get()
+            try:
+                return parse_day(raw) or raw
+            except ValueError:
+                if strict:
+                    raise ValueError(t("{field}: questa data non esiste",
+                                       field=spec.get("title") or _labelize(key))) from None
+                return raw
         if kind == "bool":
             return bool(w.get())
         if kind in ("number", "integer"):
@@ -310,6 +342,9 @@ class ReviewDialog(Dialog):
             check = self.checks.get(key)
             if _missing(v):
                 status = "empty"
+            elif key in self._edited or v != self._initial.get(key):
+                status = "user"  # scritto a mano: non puo' averlo inventato l'AI
+                self.checks.pop(key, None)
             elif check is not None:
                 status = check.status
             else:
@@ -431,6 +466,8 @@ class ReviewDialog(Dialog):
             data = self.collect()
             self.win.reports.revise_draft(self.report_id, data)
             self.win.db.update_report(self.report_id, review_notes=self.notes.get("1.0", "end").strip())
+            edited = self._edited | {k for k in self.widgets if data.get(k) != self._initial.get(k)}
+            self.win.db.set_setting(self._edited_key, json.dumps(sorted(edited)))
             self._dirty = False
             self._saved_at = time.strftime("%H:%M:%S")
             self.saved_lbl.configure(text=t("Bozza salvata alle {ts}", ts=self._saved_at))
@@ -480,22 +517,25 @@ class ReviewDialog(Dialog):
                            "error")
             return
         from tkinter import messagebox
+        problems, title = [], t("Campi obbligatori vuoti")
         empty = [str((self.props.get(k) or {}).get("title") or _labelize(k)) for k in self.props
                  if k in required and _missing(data.get(k))]
-        if empty and not messagebox.askyesno(
-                t("Campi obbligatori vuoti"),
-                t("Questi campi obbligatori sono vuoti:\n\n{f}\n\nVuoi generare comunque il documento?",
-                  f="\n".join(f"• {name}" for name in empty[:12])), default="no", parent=self):
-            return
-        n_bad = summarize(self.checks)["missing"] if self.checks else 0
+        if empty:
+            problems.append(t("Questi campi obbligatori sono vuoti:\n\n{f}",
+                              f="\n".join(f"• {name}" for name in empty[:12])))
+        # un documento gia' approvato e' gia' stato controllato: non si richiede di nuovo
+        self._refresh()  # l'ultima modifica puo' non essere ancora stata controllata
+        n_bad = summarize(self.checks)["missing"] if self.checks and self.report_id is not None else 0
         if n_bad:
-            if not messagebox.askyesno(
-                    t("Valori da verificare"),
-                    t("1 valore non compare nelle fonti e potrebbe essere stato inventato dall'AI.\n\n"
-                      "L'hai controllato e vuoi approvare comunque?") if n_bad == 1 else
-                    t("{n} valori non compaiono nelle fonti e potrebbero essere stati inventati dall'AI.\n\n"
-                      "Li hai controllati e vuoi approvare comunque?", n=n_bad), parent=self):
-                return
+            title = t("Valori da verificare")
+            problems.append(t("1 valore non compare nelle fonti e potrebbe essere stato inventato dall'AI.")
+                            if n_bad == 1 else
+                            t("{n} valori non compaiono nelle fonti e potrebbero essere stati inventati dall'AI.",
+                              n=n_bad))
+        # una domanda sola, non una finestra per ogni problema
+        if problems and not messagebox.askyesno(
+                title, "\n\n".join([*problems, t("Vuoi generare comunque il documento?")]), default="no", parent=self):
+            return
         self._remember_enums(data)
         data["__review_notes__"] = self.notes.get("1.0", "end").strip()
         self.result = data

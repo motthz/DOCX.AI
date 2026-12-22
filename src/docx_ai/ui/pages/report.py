@@ -503,7 +503,8 @@ class ReportPage(ctk.CTkFrame):
 
     def resume_draft(self, report_id: int) -> None:
         row = self.win.db.get_report(report_id)
-        if row is None:
+        if row is None:  # es. "Apri" su un avviso rimasto dopo aver eliminato il documento
+            self.win.toast(t("Questo documento non esiste più."), "warning")
             return
         mod = next((m for m in self.win.modules if m.id == row.get("module_id")), None)
         if mod is None:
