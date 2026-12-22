@@ -133,6 +133,8 @@ _LEGACY_DARK = {
     "text": "#e8edf5",
     "muted": "#a3b1c6",
     "primary_50": "#1a2a4d",
+    "primary_100": "#24407d",
+    "primary_900": "#e3edff",
     "success_50": "#11352b",
     "warning_50": "#3a2c0e",
     "danger_50": "#3d1518",

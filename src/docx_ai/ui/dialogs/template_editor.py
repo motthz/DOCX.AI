@@ -35,7 +35,7 @@ from ..design import C, col, font
 from ..dnd import DragController
 from ..i18n import t
 from ..icons import icon
-from ..widgets import Chip, button, label
+from ..widgets import Chip, FitScroll, button, label
 from .base import Dialog
 
 LOG = logging.getLogger(__name__)
@@ -156,7 +156,7 @@ class _VisualEditor(Dialog):
         self._build_palette(b)
         self.canvas_box = ctk.CTkFrame(b, fg_color="transparent")
         self.canvas_box.grid(row=1, column=1, sticky="nsew", padx=12)
-        self.props = ctk.CTkScrollableFrame(b, width=290, fg_color=C["surface"], corner_radius=10,
+        self.props = FitScroll(b, stretch=False, width=290, fg_color=C["surface"], corner_radius=10,
                                             border_width=1, border_color=C["border"])
         self.props.grid(row=1, column=2, sticky="nsew")
 
@@ -186,7 +186,7 @@ class _VisualEditor(Dialog):
         left.grid(row=0, column=0, rowspan=2, sticky="nsew")
         left.rowconfigure(0, weight=1)
         left.columnconfigure(0, weight=1)
-        pal = ctk.CTkScrollableFrame(left, width=240, fg_color=C["surface"], corner_radius=10, border_width=1,
+        pal = FitScroll(left, stretch=False, width=240, fg_color=C["surface"], corner_radius=10, border_width=1,
                                      border_color=C["border"])
         pal.grid(row=0, column=0, sticky="nsew")
         label(pal, t("1. Trascina un campo"), kind="h4").pack(anchor="w", padx=10, pady=(10, 0))

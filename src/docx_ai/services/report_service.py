@@ -59,6 +59,8 @@ def _export_pdf_isolated(pdf_path: Path, data: Dict[str, Any], schema: Dict[str,
     (es. ambiente limitato) ripiega sull'esecuzione diretta."""
     global _PDF_POOL
     from ..exporters.pdf_exporter import export_pdf  # ReportLab solo quando serve
+    from ..ui.i18n import current_language
+    kw.setdefault("lang", current_language())
     try:
         import concurrent.futures as cf
         import multiprocessing as mp

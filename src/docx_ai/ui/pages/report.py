@@ -44,6 +44,9 @@ class ReportPage(ctk.CTkFrame):
         # ---------------------------------------------------------- colonna principale
         main = Card(self)
         main.grid(row=0, column=0, sticky="nsew", padx=(0, GAP // 2))
+        # pulsante principale e avanzamento sempre visibili, anche quando il resto scorre
+        foot = ctk.CTkFrame(main.body, fg_color="transparent")
+        foot.pack(side="bottom", fill="x", padx=5)
         self.main_scroll = b = FitScroll(main.body)
         b.pack(fill="both", expand=True)
         top = ctk.CTkFrame(b, fg_color="transparent")
@@ -62,7 +65,7 @@ class ReportPage(ctk.CTkFrame):
         self.input_host = ctk.CTkFrame(b, fg_color="transparent")
         self.input_host.pack(fill="both", expand=True)
         self.desc_frame = ctk.CTkFrame(self.input_host, fg_color="transparent")
-        self.desc = ctk.CTkTextbox(self.desc_frame, height=170, wrap="word", font=font("body"),
+        self.desc = ctk.CTkTextbox(self.desc_frame, height=130, wrap="word", font=font("body"),
                                    border_width=1, border_color=C["border"], fg_color=C["surface"])
         self.desc.pack(fill="both", expand=True)
         # lunghezza del testo sotto la casella: in alto veniva tagliata con nomi lunghi o testo ingrandito
@@ -77,13 +80,13 @@ class ReportPage(ctk.CTkFrame):
         self.desc.bind("<KeyRelease>", lambda e: (self._update_quality(), self._prewarm()), add="+")
 
         self.docs_frame = ctk.CTkFrame(self.input_host, fg_color="transparent")
-        self.docs_list = ctk.CTkScrollableFrame(self.docs_frame, height=140, fg_color=C["surface_alt"])
+        self.docs_list = FitScroll(self.docs_frame, stretch=False, height=100, fg_color=C["surface_alt"])
         self.docs_list.pack(fill="both", expand=True)
         drow = ctk.CTkFrame(self.docs_frame, fg_color="transparent")
         drow.pack(fill="x", pady=(8, 0))
         button(drow, t("Aggiungi documenti…"), self._add_docs, icon_name="plus").pack(side="left")
-        label(drow, t("DOCX, XLSX, PDF, TXT, foto: le scansioni passano dall'OCR"), kind="caption",
-              muted=True).pack(side="left", padx=10)
+        autowrap(label(drow, t("DOCX, XLSX, PDF, TXT, foto: le scansioni passano dall'OCR"), kind="caption",
+                       muted=True, wraplength=200)).pack(side="left", fill="x", expand=True, padx=10)
         self.desc_frame.pack(fill="both", expand=True)
 
         # foto
@@ -100,11 +103,11 @@ class ReportPage(ctk.CTkFrame):
         self._render_photos()
 
         # azione
-        separator(b).pack(fill="x", pady=12)
-        self.go_btn = button(b, t("Compila con AI   (Ctrl+E)"), self.generate, kind="primary",
+        separator(foot).pack(fill="x", pady=(8, 12))
+        self.go_btn = button(foot, t("Compila con AI   (Ctrl+E)"), self.generate, kind="primary",
                              icon_name="sparkles", height=44)
         self.go_btn.pack(fill="x")
-        self.stepper = Stepper(b, [t("Contesto"), t("AI"), t("Verifica fonti"), t("Revisione"), t("Export")])
+        self.stepper = Stepper(foot, [t("Contesto"), t("AI"), t("Verifica fonti"), t("Revisione"), t("Export")])
         self.stepper.pack(fill="x", pady=(10, 0))
         self.live_toggle = ctk.CTkCheckBox(b, text=t("Mostra l'output dell'AI in tempo reale"),
                                            font=font("small"), command=self._toggle_live)
@@ -256,8 +259,9 @@ class ReportPage(ctk.CTkFrame):
         for w in self.docs_list.winfo_children():
             w.destroy()
         if not self.doc_files:
-            label(self.docs_list, t("Nessun documento: aggiungi file, tabelle o scansioni da cui leggere i dati."),
-                  muted=True).pack(pady=12)
+            autowrap(label(self.docs_list,
+                           t("Nessun documento: aggiungi file, tabelle o scansioni da cui leggere i dati."),
+                           muted=True, wraplength=300, justify="center")).pack(fill="x", pady=12)
         for p in self.doc_files:
             r = ctk.CTkFrame(self.docs_list, fg_color="transparent")
             r.pack(fill="x", pady=1)

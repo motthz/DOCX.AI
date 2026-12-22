@@ -11,7 +11,7 @@ import customtkinter as ctk
 from ...services import import_service
 from ..design import C
 from ..i18n import t
-from ..widgets import button, label
+from ..widgets import FitScroll, button, label
 from .base import Dialog
 
 NONE = "—"
@@ -41,7 +41,7 @@ class TableImportDialog(Dialog):
         label(opts, t("Colonna descrizione"), kind="small_b").pack(side="left", padx=(16, 6))
         self.desc_col = ctk.CTkOptionMenu(opts, values=[NONE], width=180)
         self.desc_col.pack(side="left")
-        self.grid_box = ctk.CTkScrollableFrame(self.body, fg_color=C["surface"])
+        self.grid_box = FitScroll(self.body, stretch=False, fg_color=C["surface"])
         self.grid_box.pack(fill="both", expand=True, pady=(6, 0))
         label(self.grid_box, t("Scegli un file per vedere le colonne."), muted=True).pack(pady=20)
         self.go = button(self.footer, t("Importa"), self.run, kind="primary", icon_name="check")

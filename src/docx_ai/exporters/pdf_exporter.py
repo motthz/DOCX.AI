@@ -13,7 +13,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from ..numformat import format_number
+from xml.sax.saxutils import escape
+
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -29,12 +30,42 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-
-def _labelize(key: str) -> str:
-    return key.replace("_", " ").strip().title()
-
+from ..numformat import format_number
+from ..ui.i18n import current_language, set_language, t
 
 LOG = logging.getLogger(__name__)
+
+# caratteri di sistema con tutte le lettere accentate europee: con quelli standard del PDF
+# "Łukasz" usciva con un quadratino nero
+_FONTS = (("arial.ttf", "arialbd.ttf"), ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf"))
+
+
+def _fonts() -> Tuple[str, str]:
+    """(normale, grassetto): caratteri di sistema se ci sono, altrimenti quelli standard."""
+    from reportlab.pdfbase import pdfmetrics
+    from reportlab.pdfbase.ttfonts import TTFont
+    if "DocxAI" in pdfmetrics.getRegisteredFontNames():
+        return "DocxAI", "DocxAI-Bold"
+    for regular, bold in _FONTS:
+        try:
+            pdfmetrics.registerFont(TTFont("DocxAI-Bold", bold))
+            pdfmetrics.registerFont(TTFont("DocxAI", regular))
+            pdfmetrics.registerFontFamily("DocxAI", normal="DocxAI", bold="DocxAI-Bold",
+                                          italic="DocxAI", boldItalic="DocxAI-Bold")
+            return "DocxAI", "DocxAI-Bold"
+        except Exception:  # noqa: BLE001 - carattere assente su questo PC
+            continue
+    return "Helvetica", "Helvetica-Bold"
+
+
+def _labelize(key: str, spec: Any = None) -> str:
+    title = spec.get("title") if isinstance(spec, dict) else None
+    return str(title) if title else key.replace("_", " ").strip().capitalize()
+
+
+def _rich(text: Any) -> str:
+    """Testo dell'utente per Paragraph: "<", ">" e "&" restano caratteri (non tag)."""
+    return escape(str(text)).replace("\n", "<br/>")
 
 
 def _format_value(value: Any) -> str:
@@ -79,7 +110,7 @@ def _style_table_base() -> TableStyle:
     return TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0d3b66")),
         ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+        ("FONTNAME", (0, 0), (-1, 0), _fonts()[1]),
         ("FONTSIZE", (0, 0), (-1, 0), 10),
         ("ALIGN", (0, 0), (-1, -1), "LEFT"),
         ("VALIGN", (0, 0), (-1, -1), "TOP"),
@@ -93,47 +124,38 @@ def _style_table_base() -> TableStyle:
     ])
 
 
-def _build_list_table(title: str, value: Any) -> List[Any]:
-    story: List[Any] = []
-    story.append(Paragraph(
-        f"<b>{_labelize(title)}</b>",
-        ParagraphStyle(name="ListTitle", fontName="Helvetica-Bold",
-                       fontSize=11, textColor=colors.HexColor("#0d3b66"),
+def _build_list_table(title: str, value: Any, spec: Any = None) -> List[Any]:
+    regular, bold = _fonts()
+    story: List[Any] = [Paragraph(
+        _rich(_labelize(title, spec)),
+        ParagraphStyle(name="ListTitle", fontName=bold, fontSize=11, textColor=colors.HexColor("#0d3b66"),
                        spaceBefore=10, spaceAfter=4),
-    ))
+    )]
     if not value:
-        story.append(Paragraph("Nessun elemento.",
-                               ParagraphStyle(name="Empty", fontSize=9,
-                                              textColor=colors.gray)))
+        story.append(Paragraph(t("Nessun elemento."),
+                               ParagraphStyle(name="Empty", fontName=regular, fontSize=9, textColor=colors.gray)))
         return story
+    # le celle vanno a capo: con il testo semplice le tabelle larghe uscivano dalla pagina
+    cell = ParagraphStyle("Cell", fontName=regular, fontSize=9.5, leading=12)
+    head = ParagraphStyle("CellHead", fontName=bold, fontSize=10, leading=12, textColor=colors.white)
     if isinstance(value[0], dict):
-        keys = list(value[0].keys())
-        header = [_labelize(k) for k in keys]
-        rows = [header]
-        for idx, row in enumerate(value):
-            rows.append([_format_value(row.get(k, "")) for k in keys])
-            # Split huge tables across pages every 80 data rows so platypus
-            # doesn't try to render one giga-row outside page bounds.
-            if idx > 0 and idx % 80 == 0:
-                tbl = Table(rows, repeatRows=1, colWidths=None)
-                tbl.setStyle(_style_table_base())
-                story.append(tbl)
-                story.append(PageBreak())
-                rows = [header]
-        tbl = Table(rows, repeatRows=1, colWidths=None)
-        tbl.setStyle(_style_table_base())
-        story.append(tbl)
+        items = (spec or {}).get("items") if isinstance(spec, dict) else None
+        props = (items or {}).get("properties") or {}
+        keys = list(dict.fromkeys(k for row in value if isinstance(row, dict) for k in row))
+        header = [Paragraph(_rich(_labelize(k, props.get(k))), head) for k in keys]
+        body = [[Paragraph(_rich(_format_value(row.get(k, "") if isinstance(row, dict) else "")), cell)
+                 for k in keys] for row in value]
+        widths: Tuple[float, ...] = (17 * cm / max(1, len(keys)),) * len(keys)
+        chunk = 80
     else:
-        rows = [["#", "Elemento"]]
-        for idx, row in enumerate(value, 1):
-            rows.append([str(idx), _format_value(row)])
-            if idx > 0 and idx % 200 == 0:
-                tbl = Table(rows, repeatRows=1, colWidths=(1*cm, 15*cm))
-                tbl.setStyle(_style_table_base())
-                story.append(tbl)
-                story.append(PageBreak())
-                rows = [["#", "Elemento"]]
-        tbl = Table(rows, repeatRows=1, colWidths=(1*cm, 15*cm))
+        header = ["#", t("Elemento")]
+        body = [[str(i), Paragraph(_rich(_format_value(row)), cell)] for i, row in enumerate(value, 1)]
+        widths, chunk = (1 * cm, 16 * cm), 200
+    # elenchi enormi divisi in piu' tabelle, cosi' l'impaginazione resta veloce
+    for start in range(0, len(body), chunk):
+        if start:
+            story.append(PageBreak())
+        tbl = Table([header, *body[start:start + chunk]], repeatRows=1, splitInRow=1, colWidths=widths)
         tbl.setStyle(_style_table_base())
         story.append(tbl)
     return story
@@ -172,8 +194,13 @@ def export_pdf(
     module_name: str = "",
     review_notes: str = "",
     photos: List[Tuple[Path, str]] | None = None,
+    lang: str = "",
 ) -> Path:
-    """Esporta il rapporto in PDF. ``photos`` = [(percorso immagine, didascalia)]."""
+    """Esporta il rapporto in PDF. ``photos`` = [(percorso immagine, didascalia)]; ``lang`` serve
+    quando gira in un processo separato, che riparte sempre dall'italiano."""
+    if lang and lang != current_language():
+        set_language(lang)
+    regular, bold = _fonts()
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -187,82 +214,78 @@ def export_pdf(
         rightMargin=2 * cm,
         topMargin=1.8 * cm,
         bottomMargin=1.8 * cm,
-        title=module_name or "Documento",
+        title=module_name or t("Documento"),
         author="DOCX.AI",
         subject=report_id or "",
     )
 
     styles = getSampleStyleSheet()
-    h1 = ParagraphStyle("H1", parent=styles["Heading1"], fontName="Helvetica-Bold",
+    h1 = ParagraphStyle("H1", parent=styles["Heading1"], fontName=bold,
                         fontSize=18, textColor=colors.HexColor("#0d3b66"), spaceAfter=4)
-    meta_style = ParagraphStyle("Meta", parent=styles["Normal"], fontSize=9,
+    meta_style = ParagraphStyle("Meta", parent=styles["Normal"], fontName=regular, fontSize=9,
                                 textColor=colors.gray, alignment=TA_CENTER,
                                 spaceAfter=10)
-    label_style = ParagraphStyle("Label", fontName="Helvetica-Bold",
+    label_style = ParagraphStyle("Label", fontName=bold,
                                  fontSize=10, textColor=colors.HexColor("#1f2937"))
-    value_style = ParagraphStyle("Value", fontName="Helvetica",
+    value_style = ParagraphStyle("Value", fontName=regular,
                                  fontSize=10, textColor=colors.black, leading=13)
 
     story: List[Any] = []
 
     # Header
     story.append(Paragraph(
-        module_name or "Documento",
+        _rich(module_name or t("Documento")),
         h1,
     ))
     pieces = []
     if report_id:
-        pieces.append(f"ID: {report_id}")
-    pieces.append(f"Generato: {time.strftime('%Y-%m-%d %H:%M')}")
+        pieces.append(f"ID: {escape(report_id)}")
+    pieces.append(t("Generato: {ts}", ts=time.strftime(
+        "%m/%d/%Y %H:%M" if current_language() == "en-US" else "%d/%m/%Y %H:%M")))
     pieces.append("DOCX.AI")
     story.append(Paragraph(" &nbsp;|&nbsp; ".join(pieces), meta_style))
     story.append(Spacer(1, 0.3 * cm))
 
     # Scalar table (split every 60 data rows so long reports don't produce
     # a single 2000-row Table outside page bounds)
-    header_row = ["Campo", "Valore"]
+    header_row = [t("Campo"), t("Valore")]
     scalar_chunk: List[List[Any]] = [header_row]
     for idx, (key, value) in enumerate(scalars, 1):
         scalar_chunk.append([
-            Paragraph(_labelize(key), label_style),
-            Paragraph(_format_value(value).replace("\n", "<br/>"), value_style),
+            Paragraph(_rich(_labelize(key, schema_props.get(key))), label_style),
+            Paragraph(_rich(_format_value(value)), value_style),
         ])
         if idx % 60 == 0:
-            tbl = Table(scalar_chunk, repeatRows=1, colWidths=(5.5 * cm, 11.5 * cm))
+            tbl = Table(scalar_chunk, repeatRows=1, splitInRow=1, colWidths=(5.5 * cm, 11.5 * cm))
             tbl.setStyle(_style_table_base())
             story.append(tbl)
             story.append(PageBreak())
             scalar_chunk = [header_row]
     if len(scalar_chunk) > 1:
-        tbl = Table(scalar_chunk, repeatRows=1, colWidths=(5.5 * cm, 11.5 * cm))
+        tbl = Table(scalar_chunk, repeatRows=1, splitInRow=1, colWidths=(5.5 * cm, 11.5 * cm))
         tbl.setStyle(_style_table_base())
         story.append(tbl)
 
     # List tables
     for title, value in lists:
-        story.extend(_build_list_table(title, value))
+        story.extend(_build_list_table(title, value, schema_props.get(title)))
 
     # Review notes section (printed before the DOCX.AI footer)
     if review_notes:
         story.append(Spacer(1, 0.5 * cm))
-        rule = HRFlowable(width="100%", thickness=0.3,
-                          lineCap=None, color=colors.HexColor("#cbd5e1"),
-                          spaceBefore=6, spaceAfter=8)
-        try:
-            story.append(rule)
-        except Exception:  # noqa: BLE001
-            pass
+        story.append(HRFlowable(width="100%", thickness=0.3, color=colors.HexColor("#cbd5e1"),
+                                spaceBefore=6, spaceAfter=8))
         story.append(Paragraph(
-            "<b>Note del revisore</b>",
+            t("Note del revisore"),
             ParagraphStyle("NotesTitle", parent=styles["Normal"],
-                           fontSize=10, fontName="Helvetica-Bold",
+                           fontSize=10, fontName=bold,
                            textColor=colors.HexColor("#0f172a"),
                            spaceAfter=4, spaceBefore=4),
         ))
         for para in [p.strip() for p in str(review_notes).splitlines() if p.strip()]:
             story.append(Paragraph(
-                para,
-                ParagraphStyle("NotesBody", parent=styles["Normal"],
+                _rich(para),
+                ParagraphStyle("NotesBody", parent=styles["Normal"], fontName=regular,
                                fontSize=9, leading=12,
                                textColor=colors.HexColor("#334155"),
                                spaceAfter=3),
@@ -274,9 +297,9 @@ def export_pdf(
     # Footer note
     story.append(Spacer(1, 0.6 * cm))
     story.append(Paragraph(
-        "Documento generato da DOCX.AI su dati approvati. "
-        "Il file JSON approvato è fonte ufficiale dei campi.",
-        ParagraphStyle("Footer", fontSize=8, textColor=colors.gray,
+        t("Documento generato da DOCX.AI su dati approvati. "
+          "Il file JSON approvato è fonte ufficiale dei campi."),
+        ParagraphStyle("Footer", fontName=regular, fontSize=8, textColor=colors.gray,
                        alignment=TA_CENTER, spaceBefore=12),
     ))
 
@@ -294,11 +317,12 @@ def _build_photo_section(photos: List[Tuple[Path, str]], styles: Any) -> List[An
     """Foto allegate: due per riga, ridimensionate e con didascalia."""
     from reportlab.platypus import Image as RLImage
 
+    regular, bold = _fonts()
     out: List[Any] = [PageBreak(), Paragraph(
-        "<b>Documentazione fotografica</b>",
-        ParagraphStyle("PhotoTitle", parent=styles["Heading2"], fontSize=13,
+        t("Documentazione fotografica"),
+        ParagraphStyle("PhotoTitle", parent=styles["Heading2"], fontName=bold, fontSize=13,
                        textColor=colors.HexColor("#0d3b66"), spaceAfter=8))]
-    cap_style = ParagraphStyle("Caption", fontSize=8, leading=10, alignment=TA_CENTER,
+    cap_style = ParagraphStyle("Caption", fontName=regular, fontSize=8, leading=10, alignment=TA_CENTER,
                                textColor=colors.HexColor("#334155"))
     max_w, max_h = 8.2 * cm, 7.0 * cm
     cells: List[Any] = []
@@ -312,7 +336,7 @@ def _build_photo_section(photos: List[Tuple[Path, str]], styles: Any) -> List[An
         except Exception as exc:  # noqa: BLE001
             LOG.warning("Foto non inseribile nel PDF (%s): %s", path, exc)
             continue
-        cells.append([img, Paragraph(f"Foto {idx}" + (f" - {caption}" if caption else ""), cap_style)])
+        cells.append([img, Paragraph(_rich(t("Foto {n}", n=idx) + (f" - {caption}" if caption else "")), cap_style)])
     rows = []
     for i in range(0, len(cells), 2):
         pair = cells[i:i + 2]

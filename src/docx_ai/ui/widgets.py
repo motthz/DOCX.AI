@@ -412,11 +412,25 @@ class Toasts:
 def elide(lbl: ctk.CTkLabel, text: str) -> ctk.CTkLabel:
     """Testo su una riga accorciato con "…" alla larghezza reale (senza, veniva tagliato a meta' lettera)."""
     lbl.configure(text="")
+    state: Dict[str, Any] = {"w": 0, "job": None}
 
-    def apply(_e: Any = None) -> None:
+    def apply() -> None:
+        state["job"] = None
+        try:
+            _apply()
+        except tk.TclError:
+            pass
+
+    def _apply() -> None:
+        w = lbl.winfo_width()
+        # un pixel in piu' o in meno dovuto al testo stesso non deve far ripartire il calcolo:
+        # la scheda oscillava tra due larghezze e l'app restava bloccata per sempre
+        if w <= 1 or state["w"] <= w < state["w"] + 8:
+            return
+        state["w"] = w
         inner = getattr(lbl, "_label", lbl)
         f = tkfont.Font(font=inner.cget("font"))
-        room = lbl.winfo_width() - 8
+        room = w - 8
         shown = text
         if room > 20 and f.measure(text) > room:
             lo, hi = 0, len(text)
@@ -426,22 +440,28 @@ def elide(lbl: ctk.CTkLabel, text: str) -> ctk.CTkLabel:
             shown = text[:lo].rstrip() + "…"
         if inner.cget("text") != shown:
             inner.configure(text=shown)
-    lbl.bind("<Configure>", apply, add="+")
+
+    def on_configure(_e: Any) -> None:
+        if state["job"] is None:
+            state["job"] = lbl.after(20, apply)
+
+    lbl.bind("<Configure>", on_configure, add="+")
     return lbl
 
 
 def scrollable(parent, **kw) -> ctk.CTkScrollableFrame:
-    kw.setdefault("fg_color", "transparent")
-    return ctk.CTkScrollableFrame(parent, **kw)
+    return FitScroll(parent, stretch=False, **kw)
 
 
 class FitScroll(ctk.CTkScrollableFrame):
     """Riquadro che riempie lo spazio disponibile e scorre (con barra) solo quando il
-    contenuto non ci sta: finestra bassa, testo ingrandito."""
+    contenuto non ci sta: finestra bassa, testo ingrandito. Con ``stretch=False`` il contenuto
+    tiene la sua altezza naturale e la barra segue da sola ogni modifica (elenchi)."""
 
-    def __init__(self, parent, **kw):
+    def __init__(self, parent, *, stretch: bool = True, **kw):
         kw.setdefault("fg_color", "transparent")
         super().__init__(parent, **kw)
+        self._stretch = stretch
         self._fit_job: Optional[str] = None
         self._bar_shown = True
         self._parent_canvas.bind("<Configure>", lambda e: self.fit(), add="+")
@@ -463,7 +483,8 @@ class FitScroll(ctk.CTkScrollableFrame):
             need = self.winfo_reqheight()
             if view <= 1:
                 return
-            self._parent_canvas.itemconfigure(self._create_window_id, height=max(view, need))
+            if self._stretch:
+                self._parent_canvas.itemconfigure(self._create_window_id, height=max(view, need))
             show = need > view
             if show != self._bar_shown:
                 self._bar_shown = show
