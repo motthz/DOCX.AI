@@ -27,6 +27,7 @@ class ModulePage(ctk.CTkFrame):
         self.page = scrollable(self)
         self.page.pack(fill="both", expand=True)
         self._shown_key: Any = None
+        self._shown_slug = ""
         win.on("module_selected", lambda m: self.render())
         win.on("modules", self.render)
         self.render()
@@ -60,6 +61,10 @@ class ModulePage(ctk.CTkFrame):
         for w in self.page.winfo_children():
             w.destroy()
         mod = self.win.selected
+        slug = mod.slug if mod else ""
+        if slug != self._shown_slug:  # altro modulo: dall'inizio, non a meta' dove si era rimasti
+            self._shown_slug = slug
+            self.page._parent_canvas.yview_moveto(0)
         if mod is None:
             EmptyState(self.page, "package", t("Nessun modulo selezionato"),
                        t("Seleziona un modulo nella barra laterale oppure creane uno nuovo."),
@@ -67,8 +72,13 @@ class ModulePage(ctk.CTkFrame):
             return
         head = ctk.CTkFrame(self.page, fg_color="transparent")
         head.pack(fill="x")
-        label(head, mod.name, kind="h1").pack(side="left")
-        Chip(head, f"v{mod.version}", "info").pack(side="left", padx=10, pady=(6, 0))
+        title = label(head, mod.name, kind="h1")
+        title.pack(side="left")
+        version = Chip(head, f"v{mod.version}", "info")
+        version.pack(side="left", padx=10, pady=(6, 0))
+        # un nome lungo va a capo: prima spingeva la versione fuori dalla pagina
+        head.bind("<Configure>", lambda e: title.configure(wraplength=max(
+            200, int((e.width - version.winfo_reqwidth()) / title._apply_widget_scaling(1.0)) - 30)), add="+")
         autowrap(label(self.page, mod.description or t("Nessuna descrizione."), muted=True, wraplength=900)).pack(
             fill="x", pady=(2, 4))
         dt = ctk.CTkFrame(self.page, fg_color="transparent")
@@ -114,13 +124,14 @@ class ModulePage(ctk.CTkFrame):
         for name, spec in (mod.schema or {}).get("properties", {}).items():
             r = ctk.CTkFrame(fields.body, fg_color="transparent")
             r.pack(fill="x", pady=2)
-            label(r, (spec or {}).get("title") or name.replace("_", " ").capitalize(), kind="body_b").pack(
-                side="left")
             typ = (spec or {}).get("type", "string")
             sem = fs.kind(name, spec) if typ == "string" else ""
             kind = t("elenco") if (spec or {}).get("enum") else t("data") if sem == "date" else \
                 t("ora") if sem == "time" else t(TYPE_LABELS.get(str(typ), str(typ)))
-            Chip(r, kind + (" · " + t("obbligatorio") if name in req else ""), "neutral").pack(side="right")
+            Chip(r, kind + (" · " + t("obbligatorio") if name in req else ""), "neutral").pack(
+                side="right", padx=(8, 0), anchor="n")  # prima del nome: se e' lungo va a capo il nome
+            autowrap(label(r, (spec or {}).get("title") or name.replace("_", " ").capitalize(), kind="body_b")).pack(
+                side="left", fill="x", expand=True)
             if (spec or {}).get("description"):
                 autowrap(label(fields.body, shown_hint(spec["description"]), kind="caption", muted=True, wraplength=520)).pack(
                     fill="x", padx=(2, 0))
