@@ -66,6 +66,7 @@ class ReviewDialog(Dialog):
         self.chips: Dict[str, Chip] = {}
         self.rows: Dict[str, ctk.CTkFrame] = {}
         self._dirty = False
+        self._error = ""
         self._saved_at: Optional[str] = None
         self.sources = list(sources or [description])
         self.evidence = {k: v for k, v in (evidence or {}).items() if isinstance(v, str) and v.strip()}
@@ -461,7 +462,7 @@ class ReviewDialog(Dialog):
             self._saved_at = time.strftime("%H:%M:%S")
             self.saved_lbl.configure(text=t("Bozza salvata alle {ts}", ts=self._saved_at))
             if force:
-                self.win.toast(t("Bozza salvata."), "success")
+                self.win.toast(t("Bozza salvata."), "success", replaces=self._error)
         except Exception as exc:  # noqa: BLE001
             self.saved_lbl.configure(text=t("Salvataggio non riuscito: {e}", e=exc))
 
@@ -489,7 +490,8 @@ class ReviewDialog(Dialog):
         try:
             data = self.collect(strict=True)
         except ValueError as exc:
-            self.win.toast(str(exc), "error")
+            self._error = str(exc)
+            self.win.toast(self._error, "error")
             return
         required = set(self.schema.get("required") or [])
         for key, spec in self.props.items():  # campi numerici/scelte vuoti -> rimossi se non obbligatori
