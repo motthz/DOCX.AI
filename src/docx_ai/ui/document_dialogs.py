@@ -146,6 +146,12 @@ class _BackgroundWorker(tk.Toplevel):
                 pass
 
 
+def _rows(win: tk.Misc, normal: int, small: int) -> int:
+    """Righe minime di un riquadro: sugli schermi bassi (1280x720, o 1920x1080 al 150%) meno,
+    o la parte in fondo alla finestra restava tagliata."""
+    return small if win.winfo_screenheight() < px(win, 760) else normal
+
+
 class _ToolWindow(tk.Toplevel):
     """Base delle finestre "Documenti AI": Esc, conferma se il risultato non e' salvato,
     stato coerente dopo un errore o un annullamento."""
@@ -290,7 +296,7 @@ class DocumentCreationDialog(_ToolWindow):
         tk.Label(in_f, text="Descrizione del documento da creare:", font=FONTS["body_bold"],
                  fg=COLORS["text"], bg=COLORS["card_bg"], anchor="w").pack(
                      fill="x", pady=(10, 4))
-        self.desc = tk.Text(in_f, height=4,
+        self.desc = tk.Text(in_f, height=_rows(self, 4, 2),
                             **ModernTheme.text_widget_kwargs(multiline=True))
         self.desc.pack(fill="x")
 
@@ -313,21 +319,21 @@ class DocumentCreationDialog(_ToolWindow):
         nb.add(self.tab_fonti, text=" Fonti usate ")
         nb.add(self.tab_segnalazioni, text=" Segnalazioni ")
 
-        self.preview_text = tk.Text(self.tab_anteprima, height=3,
+        self.preview_text = tk.Text(self.tab_anteprima, height=_rows(self, 3, 2),
                                     **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(self.tab_anteprima, orient="vertical", command=self.preview_text.yview)
         self.preview_text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.preview_text.pack(side="left", fill="both", expand=True)
 
-        self.fonti_text = tk.Text(self.tab_fonti, height=3,
+        self.fonti_text = tk.Text(self.tab_fonti, height=_rows(self, 3, 2),
                                   **ModernTheme.text_widget_kwargs(multiline=True))
         sb2 = ttk.Scrollbar(self.tab_fonti, orient="vertical", command=self.fonti_text.yview)
         self.fonti_text.configure(yscrollcommand=sb2.set)
         sb2.pack(side="right", fill="y")
         self.fonti_text.pack(side="left", fill="both", expand=True)
 
-        self.segnalazioni_text = tk.Text(self.tab_segnalazioni, height=3,
+        self.segnalazioni_text = tk.Text(self.tab_segnalazioni, height=_rows(self, 3, 2),
                                          **ModernTheme.text_widget_kwargs(multiline=True))
         sb3 = ttk.Scrollbar(self.tab_segnalazioni, orient="vertical", command=self.segnalazioni_text.yview)
         self.segnalazioni_text.configure(yscrollcommand=sb3.set)
@@ -575,7 +581,7 @@ class DocumentModificationDialog(_ToolWindow):
                    command=self._on_append_req_template,
                    ).pack(side="right")
 
-        self.req_text = tk.Text(inf, height=3,
+        self.req_text = tk.Text(inf, height=_rows(self, 3, 2),
                                 **ModernTheme.text_widget_kwargs(multiline=True))
         self.req_text.pack(fill="x")
 
@@ -709,7 +715,7 @@ class DocumentModificationDialog(_ToolWindow):
 
     @staticmethod
     def _make_text(parent) -> tk.Text:
-        t = tk.Text(parent, height=3, **ModernTheme.text_widget_kwargs(multiline=True))
+        t = tk.Text(parent, height=_rows(parent, 3, 2), **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(parent, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -1006,7 +1012,7 @@ class AuditDialog(_ToolWindow):
         det_frame.pack(fill="x", side="bottom", pady=(6, 0))
         tv_frame.pack(fill="both", expand=True)
         cols = ("sev", "title", "conf", "files")
-        self.tv = ttk.Treeview(tv_frame, columns=cols, show="headings", height=4)
+        self.tv = ttk.Treeview(tv_frame, columns=cols, show="headings", height=_rows(self, 4, 3))
         self.tv.heading("sev", text="Gravità")
         self.tv.heading("title", text="Titolo", anchor="w")
         self.tv.heading("conf", text="Fiducia", anchor="w")
@@ -1045,7 +1051,7 @@ class AuditDialog(_ToolWindow):
 
     @staticmethod
     def _mk_txt(parent):
-        t = tk.Text(parent, height=3, **ModernTheme.text_widget_kwargs(multiline=True))
+        t = tk.Text(parent, height=_rows(parent, 3, 2), **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(parent, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")

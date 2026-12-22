@@ -102,8 +102,8 @@ class ModulePage(ctk.CTkFrame):
 
         grid = ctk.CTkFrame(self.page, fg_color="transparent")
         grid.pack(fill="both", expand=True)
-        grid.columnconfigure(0, weight=3, uniform="g")
-        grid.columnconfigure(1, weight=2, uniform="g")
+        grid.columnconfigure(0, weight=4, uniform="g")
+        grid.columnconfigure(1, weight=3, uniform="g")
 
         fields = Card(grid)
         fields.grid(row=0, column=0, sticky="nsew", padx=(0, GAP // 2))
