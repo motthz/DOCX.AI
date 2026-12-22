@@ -17,7 +17,7 @@ from PIL import Image, ImageTk
 
 from ..design import C, col
 from ..i18n import current_language, t
-from ..widgets import button
+from ..widgets import FitScroll, button
 from .base import Dialog
 
 
@@ -40,7 +40,7 @@ class GuideDialog(Dialog):
         self.search = ctk.CTkEntry(self.body, placeholder_text=t("Cerca nella guida…"), height=32)
         self.search.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         self.search.bind("<Return>", lambda e: self.find(), add="+")
-        self.toc = ctk.CTkScrollableFrame(self.body, width=240, fg_color=C["surface"])
+        self.toc = FitScroll(self.body, stretch=False, width=240, fg_color=C["surface"])
         self.toc.grid(row=1, column=0, sticky="ns", padx=(0, 10))
         frame = ctk.CTkFrame(self.body, fg_color=C["surface"], corner_radius=10)
         frame.grid(row=1, column=1, sticky="nsew")

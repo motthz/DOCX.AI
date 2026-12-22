@@ -8,7 +8,7 @@ import customtkinter as ctk
 
 from ..design import C
 from ..i18n import t
-from ..widgets import button, label
+from ..widgets import FitScroll, button, label
 from .base import Dialog
 
 
@@ -22,14 +22,14 @@ class RulesPicker(Dialog):
         tabs.pack(fill="both", expand=True)
         feat = tabs.add(t("Generali"))
         mods = tabs.add(t("Per modulo"))
-        sf = ctk.CTkScrollableFrame(feat, fg_color="transparent")
+        sf = FitScroll(feat, stretch=False, fg_color="transparent")
         sf.pack(fill="both", expand=True)
         for key, lbl in FEATURE_LABELS_IT.items():
             r = ctk.CTkFrame(sf, fg_color="transparent")
             r.pack(fill="x", pady=2)
             label(r, t(lbl), kind="body_b").pack(side="left")
             button(r, t("Modifica"), lambda k=key: self._feature(k), height=28).pack(side="right")
-        sm = ctk.CTkScrollableFrame(mods, fg_color="transparent")
+        sm = FitScroll(mods, stretch=False, fg_color="transparent")
         sm.pack(fill="both", expand=True)
         if not win.modules:
             label(sm, t("Nessun modulo."), muted=True).pack(pady=10)

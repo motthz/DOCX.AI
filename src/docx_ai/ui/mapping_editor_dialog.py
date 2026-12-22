@@ -21,6 +21,13 @@ from .i18n import t
 from .theme import COLORS, apply_theme, center_window, dialog_keys, px
 
 
+TYPE_LABELS = {"cell": "Cella", "joined_cell": "Elenco unito"}
+
+
+def _type_label(kind: str) -> str:
+    return t(TYPE_LABELS[kind]) if kind in TYPE_LABELS else kind
+
+
 class MappingEditorDialog:
     """Modal dialog. Call run() → (accepted: bool, new_mapping_dict)."""
 
@@ -49,10 +56,10 @@ class MappingEditorDialog:
         # i pulsanti per primi: impacchettati dopo i due riquadri restavano schiacciati tra loro
         bb = ttk.Frame(self.top)
         bb.pack(side="bottom", fill="x", padx=10, pady=8)
-        ttk.Button(bb, text="Agg. da schema", command=self._auto_from_schema).pack(side="left", padx=4)
-        ttk.Button(bb, text="Elimina selez.", command=self._delete_selected).pack(side="left", padx=4)
+        ttk.Button(bb, text="Aggiungi campi mancanti", command=self._auto_from_schema).pack(side="left", padx=4)
+        ttk.Button(bb, text="Elimina selezionati", command=self._delete_selected).pack(side="left", padx=4)
+        ttk.Button(bb, text="Salva", style="Primary.TButton", command=self._on_save).pack(side="right", padx=4)
         ttk.Button(bb, text="Annulla", command=self._on_cancel).pack(side="right", padx=4)
-        ttk.Button(bb, text="Salva", style="Accent.TButton", command=self._on_save).pack(side="right", padx=4)
         # Left: mapping treeview
         pad = {"padx": 10, "pady": 6}
         left = ttk.LabelFrame(self.top, text="Mappatura campi → celle")
@@ -61,9 +68,11 @@ class MappingEditorDialog:
         tv = ttk.Treeview(left, columns=cols, show="headings")
         for c, label, w in (("field", t("Campo"), 140), ("type", t("Tipo"), 90),
                             ("sheet", t("Foglio"), 120), ("cell", t("Cella"), 90),
-                            ("sep", t("Sep."), 80)):
+                            ("sep", t("Separatore"), 90)):
             tv.heading(c, text=label, anchor="w")
             tv.column(c, width=w, anchor="w")
+        if not any(isinstance(v, dict) and v.get("type") == "joined_cell" for v in self._mapping.values()):
+            tv.configure(displaycolumns=cols[:-1])  # il separatore serve solo alle celle unite
         vsb = ttk.Scrollbar(left, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=vsb.set)
         tv.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=8)
@@ -80,8 +89,10 @@ class MappingEditorDialog:
         self._sheet_var = tk.StringVar()
         self._sheet_cb = ttk.Combobox(top_row, textvariable=self._sheet_var, state="readonly", width=30)
         self._sheet_cb.pack(side="left", padx=6)
-        ttk.Label(right, text="Scegli un campo a sinistra, poi doppio clic sulla sua cella qui sotto.",
-                  style="Small.TLabel").pack(anchor="w", padx=8, pady=(0, 6))
+        hint = ttk.Label(right, text="Scegli un campo a sinistra, poi doppio clic sulla sua cella qui sotto.",
+                         style="Subtle.TLabel", justify="left")
+        hint.pack(fill="x", padx=8, pady=(0, 6))
+        hint.bind("<Configure>", lambda e: hint.configure(wraplength=max(120, e.width - 4)))
         self._sheet_cb.bind("<<ComboboxSelected>>", self._reload_sheet)
         grid = ttk.Frame(right)
         grid.pack(fill="both", expand=True)
@@ -106,7 +117,7 @@ class MappingEditorDialog:
         existing = set(self._tv.set(r, "field") for r in self._tv.get_children(""))
         for k in props.keys():
             if k not in existing:
-                self._tv.insert("", "end", values=(k, "cell", "", "", ""))
+                self._tv.insert("", "end", values=(k, _type_label("cell"), "", "", ""))
 
     def _delete_selected(self) -> None:
         for iid in self._tv.selection():
@@ -122,7 +133,8 @@ class MappingEditorDialog:
             sheet = str(spec.get("sheet", ""))
             cell = str(spec.get("cell", ""))
             sep = str(spec.get("separator", "")) if typ == "joined_cell" else ""
-            self._tv.insert("", "end", values=(field, typ, sheet, cell, sep))
+            sep = t("a capo") if sep == "\n" else sep
+            self._tv.insert("", "end", values=(field, _type_label(typ), sheet, cell, sep))
 
     # --------------------------------------------------------------
     def _load_workbook(self) -> None:
@@ -156,7 +168,9 @@ class MappingEditorDialog:
         max_col = min(ws.max_column, 26)
         max_row = min(ws.max_row, 200)
         cols_list = [f"C{i}" for i in range(1, max_col + 1)]
-        self._preview_tv["columns"] = cols_list
+        self._preview_tv["columns"] = ["ROW", *cols_list]  # numero di riga, come in Excel
+        self._preview_tv.heading("ROW", text="")
+        self._preview_tv.column("ROW", width=px(self.top, 44), anchor="e", stretch=False)
         from openpyxl.utils import get_column_letter
         for i, c in enumerate(cols_list, 1):
             letter = get_column_letter(i)
@@ -164,7 +178,7 @@ class MappingEditorDialog:
             longest = max((len(str(ws.cell(row=r, column=i).value or "")) for r in range(1, max_row + 1)), default=0)
             self._preview_tv.column(c, width=max(80, min(260, 24 + longest * 8)), anchor="w", stretch=False)
         for r_idx in range(1, max_row + 1):
-            values = []
+            values = [str(r_idx)]
             for c_idx in range(1, max_col + 1):
                 v = ws.cell(row=r_idx, column=c_idx).value
                 values.append("" if v is None else str(v))
@@ -183,10 +197,10 @@ class MappingEditorDialog:
         field, typ, _s, _c, _sep = self._tv.item(iid, "values")
         try:
             preview_item = self._preview_tv.identify_row(evt.y)
-            col_idx = int(self._preview_tv.identify_column(evt.x).replace("#", ""))
+            col_idx = int(self._preview_tv.identify_column(evt.x).replace("#", "")) - 1  # tolta la colonna dei numeri
         except Exception:  # noqa: BLE001
             return
-        if not preview_item or not preview_item.startswith("R"):
+        if col_idx < 1 or not preview_item or not preview_item.startswith("R"):
             return
         try:
             row_idx = int(preview_item[1:])
@@ -203,14 +217,15 @@ class MappingEditorDialog:
     def _collect_mapping(self) -> Dict[str, Any]:
         mapping: Dict[str, Any] = {}
         for iid in self._tv.get_children(""):
-            field, typ, sheet, cell, sep = self._tv.item(iid, "values")
+            field, shown, sheet, cell, sep = self._tv.item(iid, "values")
+            typ = next((k for k in TYPE_LABELS if _type_label(k) == shown), str(shown))
             if not field or not cell:
                 continue
             entry: Dict[str, Any] = {"type": str(typ) or "cell",
                                      "sheet": str(sheet) or "",
                                      "cell": str(cell)}
             if typ == "joined_cell" and sep:
-                entry["separator"] = str(sep)
+                entry["separator"] = "\n" if sep == t("a capo") else str(sep)
             mapping[str(field)] = entry
         return mapping
 

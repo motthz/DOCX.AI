@@ -24,7 +24,7 @@ from ...module_manager import LoadedModule
 from ...numformat import enum_label, format_number, parse_number
 from ..design import C, col, font
 from ..i18n import current_language, t
-from ..widgets import Chip, button, label
+from ..widgets import Chip, FitScroll, button, label
 from .base import Dialog
 
 LONG_KEYS = ("note", "descrizione", "diagnosi", "causa", "attivita", "intervento", "osservazioni", "anomalia",
@@ -105,7 +105,7 @@ class ReviewDialog(Dialog):
         self.miss_chip.pack(side="left", padx=6)
         self.ground_chip = Chip(stats, "", "danger")
         self.ground_chip.pack(side="left")
-        form = ctk.CTkScrollableFrame(right, fg_color=C["bg"])
+        form = FitScroll(right, stretch=False, fg_color=C["bg"])
         form.pack(fill="both", expand=True)
         required = set(self.schema.get("required", []) or [])
         for key, spec in self.props.items():
@@ -479,9 +479,16 @@ class ReviewDialog(Dialog):
             self.win.toast(t("Dato non valido {field}: {msg}", field=path, msg=getattr(exc, "message", exc)),
                            "error")
             return
+        from tkinter import messagebox
+        empty = [str((self.props.get(k) or {}).get("title") or _labelize(k)) for k in self.props
+                 if k in required and _missing(data.get(k))]
+        if empty and not messagebox.askyesno(
+                t("Campi obbligatori vuoti"),
+                t("Questi campi obbligatori sono vuoti:\n\n{f}\n\nVuoi generare comunque il documento?",
+                  f="\n".join(f"• {name}" for name in empty[:12])), default="no", parent=self):
+            return
         n_bad = summarize(self.checks)["missing"] if self.checks else 0
         if n_bad:
-            from tkinter import messagebox
             if not messagebox.askyesno(
                     t("Valori da verificare"),
                     t("1 valore non compare nelle fonti e potrebbe essere stato inventato dall'AI.\n\n"

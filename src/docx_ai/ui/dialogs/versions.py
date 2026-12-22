@@ -11,7 +11,7 @@ import customtkinter as ctk
 from ...numformat import format_number, format_when
 from ..design import C, font
 from ..i18n import current_language, t
-from ..widgets import button, label
+from ..widgets import FitScroll, button, label
 from .base import Dialog
 
 
@@ -46,9 +46,9 @@ class VersionsDialog(Dialog):
 
         self.body.columnconfigure(1, weight=1)
         self.body.rowconfigure(0, weight=1)
-        listbox = ctk.CTkScrollableFrame(self.body, width=260, fg_color=C["surface"])
+        listbox = FitScroll(self.body, stretch=False, width=260, fg_color=C["surface"])
         listbox.grid(row=0, column=0, sticky="ns", padx=(0, 12))
-        self.diff = ctk.CTkScrollableFrame(self.body, fg_color=C["surface"])
+        self.diff = FitScroll(self.body, stretch=False, fg_color=C["surface"])
         self.diff.grid(row=0, column=1, sticky="nsew")
         if not self.versions:
             label(listbox, t("Nessuna versione salvata."), muted=True).pack(pady=12)

@@ -942,6 +942,7 @@ class ModernTheme:
         s.configure("TEntry",
                     fieldbackground=c["white"],
                     foreground=c["slate_900"],
+                    insertcolor=c["slate_900"],
                     background=c["white"],
                     padding=(10, 8),
                     bordercolor=c["slate_300"],
@@ -1143,11 +1144,8 @@ class ModernTheme:
     def text_widget_kwargs(multiline: bool = False,
                            background: Optional[str] = None,
                            ) -> dict:
-        """ONLY constructor options accepted by tk.Entry / tk.Text.
-
-        Geometry manager options like padx/pady must be passed to
-        ``pack`` or ``grid`` separately — they cause TclError otherwise.
-        """
+        """Opzioni del costruttore per tk.Entry / tk.Text (con ``multiline`` anche il margine
+        interno, che esiste solo per tk.Text)."""
         c = COLORS
         base = {
             "bg": background or c["white"],
@@ -1163,7 +1161,7 @@ class ModernTheme:
             "relief": "flat",
         }
         if multiline:
-            base["wrap"] = "word"
+            base.update({"wrap": "word", "padx": 8, "pady": 6})
         return base
 
     @staticmethod

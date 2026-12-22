@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from tkinter import filedialog
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 import customtkinter as ctk
 
@@ -12,7 +12,7 @@ from . import design
 from .design import C, font
 from .i18n import t
 from .icons import icon
-from .widgets import EmptyState, button
+from .widgets import EmptyState, FitScroll, button
 
 
 class Sidebar(ctk.CTkFrame):
@@ -21,6 +21,7 @@ class Sidebar(ctk.CTkFrame):
         self.win = win
         self.collapsed = False
         self._rows: Dict[str, ctk.CTkFrame] = {}
+        self._meta: Dict[str, Tuple[Any, ctk.CTkLabel, bool]] = {}
         self._search_after = None
 
         # --- vista espansa
@@ -35,8 +36,9 @@ class Sidebar(ctk.CTkFrame):
                                    height=34, corner_radius=8, border_color=C["border"], fg_color=C["surface"])
         self.search.pack(fill="x", padx=14, pady=(0, 8))
         self.search.bind("<KeyRelease>", lambda e: self._schedule_filter(), add="+")
-        self.listbox = ctk.CTkScrollableFrame(self.full, fg_color="transparent")
+        self.listbox = FitScroll(self.full, stretch=False, fg_color="transparent")
         self.listbox.pack(fill="both", expand=True, padx=6)
+        self.listbox._parent_canvas.bind("<Map>", lambda e: self.after(300, self._show_selected), add="+")
         actions = ctk.CTkFrame(self.full, fg_color="transparent")
         actions.pack(fill="x", padx=14, pady=12)
         button(actions, t("Nuovo modulo"), self.new_module, kind="primary", icon_name="plus").pack(fill="x")
@@ -56,7 +58,7 @@ class Sidebar(ctk.CTkFrame):
 
         self.full.pack(fill="both", expand=True)
         win.on("modules", self.render)
-        win.on("reports", self.render)  # conteggi bozze/completati aggiornati dopo ogni documento
+        win.on("reports", self.refresh_counts)  # conteggi bozze/completati aggiornati dopo ogni documento
         win.on("module_selected", lambda m: self._highlight())
 
     # ------------------------------------------------------------------
@@ -94,6 +96,7 @@ class Sidebar(ctk.CTkFrame):
         for w in self.listbox.winfo_children():
             w.destroy()
         self._rows.clear()
+        self._meta.clear()
         mods = self.win.modules
         if not mods:
             EmptyState(self.listbox, "package", t("Nessun modulo"),
@@ -128,6 +131,17 @@ class Sidebar(ctk.CTkFrame):
         name = ctk.CTkLabel(txt, text=mod.name, font=font("body_b"), text_color=C["text"], anchor="w",
                             justify="left", wraplength=210)
         name.pack(fill="x")
+        meta = ctk.CTkLabel(txt, text=self._meta_text(counts, tpl_ok), font=font("caption"),
+                            text_color=C["danger"] if not tpl_ok else C["text_muted"], anchor="w")
+        meta.pack(fill="x")
+        self._meta[mod.slug] = (mod, meta, tpl_ok)
+        for w in (row, ic, txt, name, meta):
+            w.bind("<Button-1>", lambda e, s=mod.slug: self.win.select_module(s), add="+")
+            w.bind("<Double-Button-1>", lambda e: self.win.show_page("module"), add="+")
+        return row
+
+    @staticmethod
+    def _meta_text(counts: Dict[str, int], tpl_ok: bool) -> str:
         parts: List[str] = []
         if counts.get("draft"):
             parts.append(t("{n} bozza", n=1) if counts["draft"] == 1 else t("{n} bozze", n=counts["draft"]))
@@ -136,13 +150,13 @@ class Sidebar(ctk.CTkFrame):
             parts.append(t("{n} completato", n=1) if done == 1 else t("{n} completati", n=done))
         if not tpl_ok:
             parts.append(t("template mancante"))
-        meta = ctk.CTkLabel(txt, text=" · ".join(parts) or t("nessun documento"), font=font("caption"),
-                            text_color=C["danger"] if not tpl_ok else C["text_muted"], anchor="w")
-        meta.pack(fill="x")
-        for w in (row, ic, txt, name, meta):
-            w.bind("<Button-1>", lambda e, s=mod.slug: self.win.select_module(s), add="+")
-            w.bind("<Double-Button-1>", lambda e: self.win.show_page("module"), add="+")
-        return row
+        return " · ".join(parts) or t("nessun documento")
+
+    def refresh_counts(self) -> None:
+        """Dopo ogni documento cambiano solo i conteggi: ricreare le righe svuotava per un attimo l'elenco."""
+        counts = self.win.db.count_reports_by_module()
+        for mod, meta, tpl_ok in self._meta.values():
+            meta.configure(text=self._meta_text(counts.get(mod.id or -1, {}), tpl_ok))
 
     def _highlight(self) -> None:
         sel = self.win.selected.slug if self.win.selected else None
@@ -151,6 +165,26 @@ class Sidebar(ctk.CTkFrame):
                 row.configure(fg_color=C["selection"] if slug == sel else "transparent")
             except Exception:  # noqa: BLE001
                 pass
+        if sel in self._rows:
+            self.after(80, self._show_selected)
+
+    def _show_selected(self) -> None:
+        """Il modulo selezionato resta visibile per intero (elenco lungo, scelto da un'altra pagina)."""
+        row = self._rows.get(self.win.selected.slug) if self.win.selected else None
+        try:
+            canvas = self.listbox._parent_canvas
+            if row is None:
+                return
+            if not row.winfo_ismapped() or not canvas.winfo_ismapped():
+                return  # finestra o elenco non ancora visibili: ci pensa <Map>
+            top, view, total = row.winfo_y(), canvas.winfo_height(), max(1, self.listbox.winfo_height())
+            shown = canvas.canvasy(0)
+            if top < shown:
+                canvas.yview_moveto(top / total)
+            elif top + row.winfo_height() > shown + view:
+                canvas.yview_moveto((top + row.winfo_height() - view) / total)
+        except Exception:  # noqa: BLE001
+            pass
 
     # ------------------------------------------------------------------
     def add_examples(self) -> None:

@@ -343,7 +343,7 @@ class SettingsPage(ctk.CTkFrame):
         from ..dialogs.base import Dialog
         dlg = Dialog(self.win.root, t("Moduli archiviati"), width=520, height=420, icon_name="archive-restore",
                      subtitle=t("Scegli il modulo da rimettere nell'elenco."))
-        box = ctk.CTkScrollableFrame(dlg.body, fg_color="transparent")
+        box = FitScroll(dlg.body, stretch=False, fg_color="transparent")
         box.pack(fill="both", expand=True)
 
         def restore(folder: str, name: str) -> None:

@@ -83,13 +83,13 @@ class RulesEditorDialog(tk.Toplevel):
             command=self._on_reload,
         ).pack(side="left")
         ttk.Button(
-            btns, text="Chiudi", style="Secondary.TButton",
-            command=self._on_close,
-        ).pack(side="right", padx=(8, 0))
-        ttk.Button(
             btns, text="💾  Salva", style="Primary.TButton",
             command=self._on_save,
         ).pack(side="right")
+        ttk.Button(
+            btns, text="Chiudi", style="Secondary.TButton",
+            command=self._on_close,
+        ).pack(side="right", padx=(0, 8))
 
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=int(16 * scale), pady=(int(12 * scale), 0))

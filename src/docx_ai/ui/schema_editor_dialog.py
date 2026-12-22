@@ -10,7 +10,7 @@ from __future__ import annotations
 import copy
 import re
 import tkinter as tk
-from tkinter import messagebox, simpledialog
+from tkinter import messagebox
 from typing import Any, Dict, List, Optional
 
 try:
@@ -29,6 +29,88 @@ ALLOWED_TYPES = ("string", "integer", "number", "boolean", "array<string>", "enu
 TYPE_LABELS = {"string": "Testo", "integer": "Numero intero", "number": "Numero con decimali", "boolean": "Sì / No",
                "enum": "Scelta da elenco", "array<string>": "Elenco", "array<object>": "Elenco a colonne",
                "string (data)": "Data"}
+
+
+class FieldForm:
+    """Nome, descrizione, valori e obbligatorieta' di un campo in un'unica finestra."""
+
+    def __init__(self, editor: "SchemaEditorDialog", title: str, name: str, spec: Dict[str, Any],
+                 required: bool, *, iid: str = ""):
+        self.editor, self.spec, self.iid = editor, spec, iid
+        self.name, self.required, self.ok = name, required, False
+        self.top = tk.Toplevel(editor.top)
+        self.top.withdraw()
+        self.top.title(title)
+        self.top.configure(bg=COLORS["white"])
+        self.top.transient(editor.top)
+        self.top.resizable(False, False)
+        box = ttk.Frame(self.top, padding=16)
+        box.pack(fill="both", expand=True)
+        self._name = self._entry(box, "Nome del campo", name, "Lettere, numeri e _ (gli spazi diventano _).")
+        self._desc = self._entry(box, "Descrizione per l'AI", str(spec.get("description", "") or ""),
+                                 "Cosa deve scrivere l'AI in questo campo.")
+        self._values: Optional[ttk.Entry] = None
+        if isinstance(spec.get("enum"), list):
+            self._values = self._entry(box, "Valori ammessi", ", ".join(str(v) for v in spec["enum"]),
+                                       "Separati da virgola, ad esempio: Sì, No, Non specificato")
+        self._req = tk.BooleanVar(self.top, value=required)
+        ttk.Checkbutton(box, text="Campo obbligatorio", variable=self._req).pack(anchor="w", pady=(2, 14))
+        end = ttk.Frame(box)
+        end.pack(fill="x")
+        ttk.Button(end, text="OK", style="Primary.TButton", command=self._accept).pack(side="right")
+        ttk.Button(end, text="Annulla", command=self.top.destroy).pack(side="right", padx=8)
+        self.top.bind("<Return>", lambda e: self._accept())
+        dialog_keys(self.top, self.top.destroy)
+        center_window(self.top)
+        self.top.deiconify()
+
+    @staticmethod
+    def _entry(box: ttk.Frame, title: str, value: str, hint: str) -> ttk.Entry:
+        ttk.Label(box, text=title, style="Title.H4.TLabel").pack(anchor="w")
+        entry = ttk.Entry(box, width=54)
+        entry.insert(0, value)
+        entry.pack(fill="x", pady=(4, 2))
+        ttk.Label(box, text=hint, style="Subtle.TLabel").pack(anchor="w", pady=(0, 10))
+        return entry
+
+    def _accept(self) -> None:
+        name = "_".join(self._name.get().split())  # "data consegna" -> "data_consegna"
+        if not re.fullmatch(r"[^\W\d]\w*", name):
+            messagebox.showwarning("Attenzione", "Scrivi un nome che inizi con una lettera e contenga solo "
+                                   "lettere, numeri e _.", parent=self.top)
+            self._name.focus_set()
+            return
+        if self.editor._taken(name, self.iid):
+            messagebox.showwarning("Attenzione", t("Campo '{n}' già esistente.", n=name), parent=self.top)
+            self._name.focus_set()
+            return
+        if self._values is not None:
+            old = {str(v): v for v in self.spec["enum"]}  # numeri e null restano del loro tipo
+            values = [old.get(v.strip(), v.strip()) for v in self._values.get().split(",") if v.strip()]
+            if not values:
+                messagebox.showwarning("Attenzione", "Scrivi almeno un valore ammesso.", parent=self.top)
+                self._values.focus_set()
+                return
+            self.spec["enum"] = list(dict.fromkeys(values))
+        if self._desc.get().strip():
+            self.spec["description"] = self._desc.get().strip()
+        else:
+            self.spec.pop("description", None)
+        self.name, self.required, self.ok = name, bool(self._req.get()), True
+        self.top.destroy()
+
+    def run(self) -> bool:
+        self.top.wait_visibility()
+        self.top.grab_set()
+        self._name.focus_set()
+        self._name.select_range(0, "end")
+        self.top.wait_window()
+        try:
+            self.editor.top.grab_set()
+            self.editor._tv.focus_set()
+        except tk.TclError:
+            pass
+        return self.ok
 
 
 class SchemaEditorDialog:
@@ -61,13 +143,14 @@ class SchemaEditorDialog:
         # i pulsanti prima della tabella: su una riga sola in fondo "Annulla" restava fuori
         end = ttk.Frame(self.top)
         end.pack(side="bottom", fill="x", padx=10, pady=(4, 12))
+        ttk.Button(end, text="Modifica campo", command=self._edit_selected).pack(side="left", padx=(0, 8))
         ttk.Button(end, text="Elimina campo", command=self._delete_selected).pack(side="left")
         ttk.Button(end, text="Salva", style="Primary.TButton", command=self._on_save).pack(side="right")
         ttk.Button(end, text="Annulla", command=self._on_cancel).pack(side="right", padx=8)
         add = ttk.Frame(self.top)
         add.pack(side="bottom", fill="x", padx=10, pady=(0, 4))
         ttk.Label(add, text="Aggiungi:").pack(side="left", padx=(0, 6))
-        for typ in ALLOWED_TYPES:
+        for typ in ("string", "string (data)", *ALLOWED_TYPES[1:]):
             ttk.Button(add, text=TYPE_LABELS[typ], command=lambda k=typ: self._add_row(k)).pack(
                 side="left", padx=(0, 6))
         frame = ttk.Frame(self.top)
@@ -84,6 +167,8 @@ class SchemaEditorDialog:
         vsb.pack(side="right", fill="y")
         self._tv = tv
         tv.bind("<Double-1>", self._on_double)
+        tv.bind("<Return>", lambda e: self._edit_selected())
+        tv.bind("<Delete>", lambda e: self._delete_selected())
 
         self._load_from_schema()
 
@@ -121,45 +206,36 @@ class SchemaEditorDialog:
             self._specs[iid] = spec
             self._orig_names[iid] = field
 
-    def _ask_enum(self, initial: str = "") -> Optional[List[str]]:
-        vals = simpledialog.askstring("Valori ammessi",
-                                      "Valori separati da virgola (es. Sì, No, Non specificato):",
-                                      initialvalue=initial, parent=self.top)
-        if vals is None:
-            return None
-        return [v.strip() for v in vals.split(",") if v.strip()]
-
-    def _valid_name(self, name: str) -> bool:
-        if re.fullmatch(r"[^\W\d]\w*", name):
-            return True
-        messagebox.showwarning("Attenzione", "Il nome può contenere solo lettere, numeri e _ "
-                               "(niente spazi) e non può iniziare con un numero.", parent=self.top)
-        return False
+    def _taken(self, name: str, iid: str = "") -> bool:
+        return any(self._tv.set(r, "field") == name for r in self._tv.get_children("") if r != iid)
 
     def _add_row(self, type_str: str) -> None:
-        name = simpledialog.askstring("Nuovo campo", "Nome campo (lettere/numeri/_):", parent=self.top)
-        if not name or not name.strip():
-            return
-        name = name.strip()
-        if not self._valid_name(name):
-            return
-        existing = set(self._tv.set(r, "field") for r in self._tv.get_children(""))
-        if name in existing:
-            messagebox.showwarning("Attenzione", t("Campo '{n}' già esistente.", n=name), parent=self.top)
-            return
         if type_str == "enum":
-            vals = self._ask_enum()
-            if not vals:
-                return
-            spec: Dict[str, Any] = {"type": "string", "enum": vals}
+            spec: Dict[str, Any] = {"type": "string", "enum": []}
         elif type_str == "array<string>":
             spec = {"type": "array", "items": {"type": "string"}}
+        elif type_str == "string (data)":
+            spec = {"type": "string", "format": "date"}
         else:
             spec = {"type": type_str}
-        iid = self._tv.insert("", "end", values=self._row_values(name, spec, False))
+        form = FieldForm(self, t("Nuovo campo · {type}", type=t(TYPE_LABELS[type_str])), "", spec, False)
+        if not form.run():
+            return
+        iid = self._tv.insert("", "end", values=self._row_values(form.name, spec, form.required))
         self._specs[iid] = spec
+        self._tv.selection_set(iid)
+        self._tv.see(iid)
+
+    def _edit_selected(self) -> None:
+        if self._tv.selection():
+            self._on_double()
+        else:
+            messagebox.showinfo("Attenzione", "Seleziona prima un campo dall'elenco.", parent=self.top)
 
     def _delete_selected(self) -> None:
+        if not self._tv.selection():
+            messagebox.showinfo("Attenzione", "Seleziona prima un campo dall'elenco.", parent=self.top)
+            return
         for iid in self._tv.selection():
             self._tv.delete(iid)
             self._specs.pop(iid, None)
@@ -170,39 +246,17 @@ class SchemaEditorDialog:
             return
         field = str(self._tv.item(iid, "values")[0])
         spec = self._specs.setdefault(iid, {"type": "string"})
-        new_name = simpledialog.askstring("Modifica nome", "Nome campo:", initialvalue=field, parent=self.top)
-        if new_name is None:
+        form = FieldForm(self, t("Modifica campo · {type}", type=t(TYPE_LABELS[self._type_str(spec)])), field, spec,
+                         bool(self._tv.set(iid, "required")), iid=iid)
+        if not form.run():
             return
-        new_name = new_name.strip() or field
-        if not self._valid_name(new_name):
-            return
-        if any(self._tv.set(r, "field") == new_name for r in self._tv.get_children("") if r != iid):
-            messagebox.showwarning("Attenzione", t("Campo '{n}' già esistente.", n=new_name), parent=self.top)
-            return
-        new_desc = simpledialog.askstring("Descrizione", "Descrizione per l'AI (cosa inserire nel campo):",
-                                          initialvalue=spec.get("description", ""), parent=self.top)
-        if new_desc is None:
-            return
-        if isinstance(spec.get("enum"), list):
-            vals = self._ask_enum(", ".join(str(v) for v in spec["enum"]))
-            if vals is None:
-                return
-            if vals:
-                spec["enum"] = vals
-        was_required = bool(self._tv.set(iid, "required"))
-        req_val = messagebox.askyesno("Obbligatorio?", t("Il campo '{n}' è obbligatorio?", n=new_name),
-                                      default="yes" if was_required else "no", parent=self.top)
-        if new_desc.strip():
-            spec["description"] = new_desc.strip()
-        else:
-            spec.pop("description", None)
         old = self._orig_names.get(iid)
-        if old and new_name != old:
+        if old and form.name != old:
             messagebox.showinfo("Campo rinominato",
                                 t("Ricorda di rinominare anche il segnaposto {a} in {b} nel template, altrimenti "
-                                  "il campo non verrà compilato.", a="{{" + old + "}}", b="{{" + new_name + "}}"),
+                                  "il campo non verrà compilato.", a="{{" + old + "}}", b="{{" + form.name + "}}"),
                                 parent=self.top)
-        self._tv.item(iid, values=self._row_values(new_name, spec, req_val))
+        self._tv.item(iid, values=self._row_values(form.name, spec, form.required))
 
     # --------------------------------------------------------------
     def _collect_schema(self) -> Dict[str, Any]:
