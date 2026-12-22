@@ -481,6 +481,8 @@ class FitScroll(ctk.CTkScrollableFrame):
         self._fit_job: Optional[str] = None
         self._bar_shown = True
         self._parent_canvas.bind("<Configure>", lambda e: self.fit(), add="+")
+        # su una scheda nascosta Tk non ridisegna: le misure cambiate si applicano quando riappare
+        self._parent_canvas.bind("<Map>", lambda e: self.fit(), add="+")
         self.bind("<Configure>", lambda e: self.fit(), add="+")
 
     def fit(self) -> None:
@@ -499,8 +501,7 @@ class FitScroll(ctk.CTkScrollableFrame):
             need = self.winfo_reqheight()
             if view <= 1:
                 return
-            # quando compare la barra CustomTkinter lasciava il contenuto alla larghezza di prima,
-            # e i testi allineati a destra finivano tagliati sotto la barra
+            # con la larghezza di prima i testi allineati a destra finivano tagliati sotto la barra
             self._parent_canvas.itemconfigure(self._create_window_id, width=self._parent_canvas.winfo_width())
             if self._stretch:
                 self._parent_canvas.itemconfigure(self._create_window_id, height=max(view, need))
