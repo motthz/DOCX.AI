@@ -3,6 +3,7 @@ schede caricate al primo utilizzo, barra di stato, scorciatoie e stato persisten
 
 from __future__ import annotations
 
+import gc
 import logging
 import os
 import sys
@@ -48,6 +49,22 @@ def sidebar_width(value: Any) -> int:
     return 300 if w < SIDEBAR_MIN else min(SIDEBAR_MAX, w)
 
 
+def collect_on_main_thread(root: tk.Misc, every_ms: int = 1000) -> None:
+    """Pulizia automatica della memoria solo nel thread della finestra: se partiva in un thread di
+    lavoro eliminava variabili Tk, che aspettano la finestra mentre la finestra aspettava il
+    thread, e l'app restava bloccata per sempre (raro, all'avvio di un'operazione AI)."""
+    gc.disable()
+
+    def tick() -> None:
+        counts, limits = gc.get_count(), gc.get_threshold()
+        for gen in (2, 1, 0):
+            if counts[gen] > limits[gen]:
+                gc.collect(gen)
+                break
+        root.after(every_ms, tick)
+
+    root.after(every_ms, tick)
+
 
 class MainWindow:
     def __init__(self, app: Any):
@@ -68,6 +85,7 @@ class MainWindow:
             self.config.set_profile(saved)
 
         self.root = ctk.CTk()
+        collect_on_main_thread(self.root)
         design.ensure_font_family(self.root)
         self.root.title("DOCX.AI")
         apply_window_icon(self.root)

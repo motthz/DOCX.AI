@@ -16,7 +16,8 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
 - In revisione un avviso elenca i campi obbligatori ancora vuoti prima di approvare.
 
 ### Corretto
-- **L'app poteva bloccarsi** aprendo un modulo da Home, quando un'etichetta era larga quasi quanto lo spazio.
+- **L'app poteva bloccarsi** aprendo un modulo da Home, quando un'etichetta era larga quasi quanto lo spazio,
+  e (di rado) avviando un'operazione AI, per una pulizia della memoria partita nel thread sbagliato.
 - **Esportazione PDF**: falliva con le note del revisore e con testi contenenti `<` o `&`; le celle
   lunghe uscivano dalla tabella, le lettere accentate di altre lingue mancavano. Ora usa i nomi dei
   campi, le date gg/mm/aaaa e la lingua scelta.
@@ -35,7 +36,8 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
 - **Editor visuale**: la cella di arrivo si evidenzia sempre durante il trascinamento, in arancione se
   contiene già un altro campo; nell'anteprima non spariscono più pezzi di righe.
 - **Finestre e testi**: pulsanti fuori schermo o coperti, testi tagliati, barre di scorrimento inutili,
-  colori poco leggibili nel tema scuro, avvisi ripetuti che riempivano la finestra, voci non tradotte.
+  colori poco leggibili nel tema scuro, avvisi ripetuti che riempivano la finestra, voci non tradotte. Le finestre stanno per intero anche
+  sugli schermi bassi e con il testo ingrandito; i decimali seguono la lingua ("2,5 GB").
 - **App in inglese**: tradotti anche il report dell'audit documenti, gli avanzamenti e i messaggi d'errore;
   la guida inglese ha le sue immagini.
 - **Testo da scansione** dice quando non trova testo; **Guida** aggiornata, con elenchi e tabelle

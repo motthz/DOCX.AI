@@ -24,6 +24,31 @@ class TmpCase(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
 
 
+class MemoryCleanupTests(unittest.TestCase):
+    def test_garbage_collection_runs_only_from_the_window_thread(self):
+        import gc
+
+        from docx_ai.ui.shell import collect_on_main_thread
+
+        class FakeRoot:
+            def __init__(self):
+                self.jobs = []
+
+            def after(self, _ms, job):
+                self.jobs.append(job)
+
+        self.addCleanup(gc.enable)
+        root = FakeRoot()
+        collect_on_main_thread(root)
+        self.assertFalse(gc.isenabled())
+        keep = [[] for _ in range(gc.get_threshold()[0] * 3)]
+        before = gc.get_count()[0]
+        root.jobs.pop()()
+        self.assertLess(gc.get_count()[0], before)
+        self.assertEqual(len(root.jobs), 1)
+        del keep
+
+
 class EnglishTests(TmpCase):
     def test_audit_report_and_errors_follow_language(self):
         from docx_ai.docintelligence.audit_checks import run_checks
