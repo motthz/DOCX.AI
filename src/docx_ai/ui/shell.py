@@ -152,6 +152,8 @@ class MainWindow:
         room_w, room_h = design.screen_room(self.root)
         design.set_ui_scale(min(design.user_scale(), design.max_ui_scale(self.root)), self.root)
         self.legacy_theme._configure_styles()
+        min_w, min_h = (int(min(m * max(1.0, design.user_scale()), room))
+                        for m, room in zip(design.MIN_SIZE, (room_w, room_h)))
         ok = False
         if g and "x" in g and "+" in g:
             try:
@@ -160,10 +162,13 @@ class MainWindow:
                 ok = 600 < w <= room_w + 50 and 400 < h <= room_h + 50 and -50 < x < sw - 100 and -50 < y < sh - 100
             except (ValueError, IndexError):
                 ok = False
-        if ok:
-            self.root.geometry(g)
+        if ok:  # con il testo ingrandito la finestra cresce: resta comunque tutta sullo schermo
+            w, h = max(w, min_w), max(h, min_h)
+            left = max(0, min(x, int(sw - w * dpi)))
+            top = max(0, min(y, int((room_h - h) * dpi)))
+            self.root.geometry(f"{w}x{h}+{left}+{top}")
         else:
-            w, h = min(1320, max(int(room_w * 0.85), int(min(room_w, design.MIN_SIZE[0] * design.user_scale())))), min(860, int(room_h * 0.94))
+            w, h = max(min_w, min(1320, int(room_w * 0.85))), max(min_h, min(860, int(room_h * 0.94)))
             self.root.geometry(f"{w}x{h}+{int(sw - w * dpi) // 2}+{max(0, int(sh - h * dpi) // 3)}")
         if self.db.get_setting("ui.zoomed") == "1":
             self.root.after(10, lambda: self.root.state("zoomed"))
@@ -190,7 +195,7 @@ class MainWindow:
             self.root.geometry(f"{new_w}x{new_h}+{left}+{top}")
 
     def _build_header(self) -> None:
-        hdr = ctk.CTkFrame(self.root, fg_color=C["header"], corner_radius=0, height=64)
+        hdr = ctk.CTkFrame(self.root, fg_color=C["header"], bg_color=C["header"], corner_radius=0, height=64)
         hdr.pack(fill="x")
         hdr.pack_propagate(False)
         from PIL import Image
@@ -250,7 +255,7 @@ class MainWindow:
         self.page_host.pack(fill="both", expand=True, padx=24, pady=(10, 14))
 
     def _build_statusbar(self) -> None:
-        bar = ctk.CTkFrame(self.root, fg_color=C["header"], corner_radius=0, height=28)
+        bar = ctk.CTkFrame(self.root, fg_color=C["header"], bg_color=C["header"], corner_radius=0, height=28)
         bar.pack(fill="x", side="bottom")
         bar.pack_propagate(False)
         self._status: Dict[str, ctk.CTkLabel] = {}

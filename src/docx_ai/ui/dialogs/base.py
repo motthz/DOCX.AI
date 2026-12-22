@@ -58,7 +58,7 @@ class Dialog(ctk.CTkToplevel):
         apply_window_icon(self)  # CTkToplevel reimposta l'icona: la riapplichiamo
         self.after(250, lambda: apply_window_icon(self))
 
-        head = ctk.CTkFrame(self, fg_color=C["surface"], corner_radius=0, border_width=0)
+        head = ctk.CTkFrame(self, fg_color=C["surface"], bg_color=C["surface"], corner_radius=0, border_width=0)
         head.pack(fill="x")
         inner = ctk.CTkFrame(head, fg_color="transparent")
         inner.pack(fill="x", padx=20, pady=14)
@@ -73,7 +73,7 @@ class Dialog(ctk.CTkToplevel):
                          justify="left", wraplength=width - 140).pack(fill="x")
         ctk.CTkFrame(self, height=1, fg_color=C["border"]).pack(fill="x")
 
-        self.footer = ctk.CTkFrame(self, fg_color=C["surface"], corner_radius=0, height=60)
+        self.footer = ctk.CTkFrame(self, fg_color=C["surface"], bg_color=C["surface"], corner_radius=0, height=60)
         self.footer.pack(fill="x", side="bottom")
         ctk.CTkFrame(self, height=1, fg_color=C["border"]).pack(fill="x", side="bottom")
         self.body = ctk.CTkFrame(self, fg_color="transparent")
@@ -97,7 +97,7 @@ class Dialog(ctk.CTkToplevel):
         grow = scale * user_scale()  # la finestra cresce insieme alla dimensione del testo
         rw, rh = int(w * grow), int(h * grow)
         rw, rh = min(rw, sw - 40), min(rh, sh - 80)
-        x = max(0, px + (pw - rw) // 2)
+        x = max(0, min(px + (pw - rw) // 2, sw - rw))
         y = max(0, py + (ph - rh) // 3)
         self.geometry(f"{int(rw / scale)}x{int(rh / scale)}+{x}+{y}")
         self.after(300, self._ensure_visible)

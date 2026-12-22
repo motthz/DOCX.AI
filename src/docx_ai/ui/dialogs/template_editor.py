@@ -472,7 +472,7 @@ class _VisualEditor(Dialog):
             on = payload.get("type") == k
             tile.configure(border_color=C["primary"] if on else C["border"],
                            fg_color=C["primary_soft"] if on else C["surface_alt"])
-        self.banner.configure(text="  " + t("Ora clicca nel documento dove vuoi il campo «{k}» (Esc per annullare)",
+        self.banner.configure(text="  " + t("Clicca dove vuoi il campo «{k}» (Esc per annullare)",
                                             k=t(KINDS[payload["type"]][0])) + "  ")
         self.banner.pack(side="left", padx=12)
         self.on_arm(True)
@@ -526,6 +526,11 @@ class _VisualEditor(Dialog):
         if not res:
             return None
         props = self.schema["properties"]
+        titles = {tt.title_of(k, v).casefold() for k, v in props.items()}
+        base, n = res["title"], 2  # due campi con lo stesso nome non si distinguerebbero nella revisione
+        while res["title"].casefold() in titles:
+            res["title"] = f"{base} ({n})"
+            n += 1
         key = tt.field_key(res["title"], props)
         spec = tt.spec_for(kind, description=res["description"], options=res["options"])
         if res["title"] != tt.title_of(key, None):
@@ -628,8 +633,7 @@ class _VisualEditor(Dialog):
 
     def _welcome(self) -> None:
         if self.first_time:
-            self.banner.configure(text="  " + t("Ora trascina i campi nei punti del documento che l'AI deve "
-                                                "compilare.") + "  ")
+            self.banner.configure(text="  " + t("Comincia trascinando qui il primo campo") + "  ")
             self.banner.pack(side="left", padx=12)
 
     def _hide_welcome(self) -> None:
