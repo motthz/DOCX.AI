@@ -63,6 +63,23 @@ def parse_day(text: Any) -> Optional[str]:
     return datetime(year, month, day).strftime("%Y-%m-%d")
 
 
+_ISO_DAY = re.compile(r"\s*\d{4}-\d{2}-\d{2}\s*")
+
+
+def shown_day(value: Any) -> str:
+    """Data dell'AI (2026-10-05) come la scrive l'utente e come esce nel documento: 05/10/2026."""
+    text = str(value)
+    return format_when(text.strip()) if _ISO_DAY.fullmatch(text) else text
+
+
+def stored_day(text: str) -> str:
+    """Contrario di ``shown_day``; un giorno che non esiste (31/02/2026) resta com'e'."""
+    try:
+        return parse_day(text) or text
+    except ValueError:
+        return text
+
+
 def enum_label(value: Any) -> str:
     """Voce di un elenco come la legge l'utente: "manutenzione_straordinaria" -> "manutenzione straordinaria"."""
     return "" if value is None else str(value).replace("_", " ")

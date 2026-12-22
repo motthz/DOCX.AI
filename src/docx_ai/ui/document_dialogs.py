@@ -32,8 +32,8 @@ from ..docintelligence import (
 )
 from ..module_manager import LoadedModule, ModuleManager
 from ..llm import field_semantics as fs
-from ..numformat import enum_label, format_number, parse_number
-from .i18n import current_language, t
+from ..numformat import enum_label, format_number, parse_number, shown_day, stored_day
+from .i18n import current_language, shown_hint, t
 from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys, px
 
 
@@ -1430,7 +1430,7 @@ class SmartFillDialog(_ToolWindow):
                          font=FONTS["body_sm_bold"]).pack(side="left", padx=6)
             desc = spec.get("description")
             if desc:
-                tk.Label(left, text=desc, font=FONTS["body_sm"],
+                tk.Label(left, text=shown_hint(desc), font=FONTS["body_sm"],
                          fg=COLORS["muted"], bg=COLORS["card_bg"],
                          anchor="w", justify="left", wraplength=700).pack(fill="x")
             # Source
@@ -1482,7 +1482,8 @@ class SmartFillDialog(_ToolWindow):
             elif spec.get("enum"):
                 var.set(enum_label(val))
             elif val not in (None, ""):
-                var.set(format_number(val, decimal="." if current_language() == "en-US" else ","))
+                var.set(shown_day(val) if isinstance(val, str) else
+                        format_number(val, decimal="." if current_language() == "en-US" else ","))
             self._entries[key] = var
 
     @staticmethod
@@ -1517,7 +1518,7 @@ class SmartFillDialog(_ToolWindow):
             elif spec.get("enum"):
                 out[k] = {enum_label(v): v for v in spec["enum"]}.get(raw, raw)
             else:
-                out[k] = raw
+                out[k] = stored_day(raw)
         return out
 
     # --------------------------------------------------------------

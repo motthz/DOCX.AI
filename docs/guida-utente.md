@@ -42,7 +42,7 @@ i punti da compilare sono scritti come `{{nome_campo}}`, per esempio
 - **Elenco campi (avanzato)**: aggiungi, modifica o togli i campi da una tabella (doppio clic
   per modificare). **Celle Excel (avanzato)**: scegli in quale cella finisce ogni campo.
 
-  ![Editor del template](img/editor-template.png)
+  ![Editor visuale](img/editor-template.png)
 
 - **Documenti di riferimento**: listini, procedure, contratti, manuali (anche PDF e
   scansioni) nella cartella *Documenti di riferimento* del modulo. L'AI li usa come

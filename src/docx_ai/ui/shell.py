@@ -129,8 +129,8 @@ class MainWindow:
             self.toast(t("Trascina un file Word (.docx) o Excel (.xlsx) per creare un modulo, oppure un "
                          "modulo esportato (.zip)."), "warning")
 
-    def toast(self, msg: str, kind: str = "info", action=None) -> None:
-        self.toasts.show(msg, kind, action=action)
+    def toast(self, msg: str, kind: str = "info", action=None, replaces: str = "") -> None:
+        self.toasts.show(msg, kind, action=action, replaces=replaces)
 
     def open_path(self, path: Any) -> bool:
         """Apre file o cartella con il programma di Windows; avvisa se non esiste piu' o non c'e'

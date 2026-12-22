@@ -22,6 +22,11 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
   campi, le date gg/mm/aaaa e la lingua scelta.
 - **Numeri e date** letti e mostrati all'italiana ("1.234,50", "05/10/2026") in tutta l'app; voci degli
   elenchi senza trattini bassi.
+- **Revisione**: le date si leggono e si scrivono gg/mm/aaaa e una data inesistente viene segnalata; i
+  valori scritti a mano non risultano più "da verificare"; una sola domanda prima di approvare.
+- **Riepilogo Excel** dei documenti con date leggibili e nella lingua scelta.
+- **Nuovo modulo**: propone un nome libero se ce n'è già uno uguale; nelle celle Excel avvisa se due
+  campi scrivono nella stessa cella.
 - **Importazione da tabella**: colonne con lo stesso titolo, testi su più righe e importi con simboli.
 - **Modifica documenti con AI**: formattazione e tabelle restano al loro posto; i documenti lunghi non
   perdono più la parte finale.
