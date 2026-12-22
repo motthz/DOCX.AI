@@ -9,6 +9,7 @@ from typing import Any, Optional
 
 import customtkinter as ctk
 
+from ...security import safe_slug
 from ..design import C, font
 from ..i18n import t
 from ..icons import icon
@@ -122,7 +123,18 @@ class NewModuleDialog(Dialog):
         self.file_lbl.configure(text=t("Puoi trascinare un altro file per cambiarlo"))
         self.file_row.highlight(True)
         if not self.name.get().strip():
-            self.name.insert(0, self.template.stem.replace("_", " ").strip().capitalize())
+            base = name = self.template.stem.replace("_", " ").strip().capitalize()
+            n = 2
+            while safe_slug(name).lower() in self._taken():  # secondo modulo dallo stesso file
+                name = f"{base} ({n})"
+                n += 1
+            self.name.insert(0, name)
+
+    def _taken(self) -> set:
+        """Nomi gia' usati: cartelle dei moduli (anche archiviati) e nomi mostrati nell'elenco."""
+        ws = self.win.mm.workspace
+        folders = {p.name.lower() for p in ws.iterdir()} if ws.is_dir() else set()
+        return folders | {safe_slug(m.name).lower() for m in self.win.modules}
 
     def _create(self) -> None:
         name = self.name.get().strip()
@@ -135,6 +147,10 @@ class NewModuleDialog(Dialog):
             return
         slug = self.slug.get().strip() or None
         desc = self.desc.get("1.0", "end").strip() or None
+        if safe_slug(slug or name).lower() in self._taken():
+            self.win.toast(t("Esiste già un modulo con questo nome (forse archiviato): scegline un altro."), "warning")
+            self.name.focus_set()
+            return
         self.create_btn.configure(state="disabled")
         try:
             if self.mode.get() == "template":
@@ -171,7 +187,7 @@ class NewModuleDialog(Dialog):
                 t("Segnaposto non riconosciuti"),
                 t("Questi segnaposto del template non sono validi e resteranno così nel documento:\n\n{items}\n\n"
                   "Il nome di un campo può contenere solo lettere, numeri e _ (niente spazi o trattini), "
-                  "es. {example}. Correggi il template e ricrea il modulo, oppure usa l'Editor template.",
+                  "es. {example}. Correggi il template e ricrea il modulo, oppure usa l'editor visuale.",
                   items="\n".join(invalid[:15]), example="{{nome_cliente}}"), parent=self.win.root)
 
     def _edit(self, mod) -> None:

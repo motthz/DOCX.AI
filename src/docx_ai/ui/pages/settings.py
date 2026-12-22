@@ -310,10 +310,11 @@ class SettingsPage(ctk.CTkFrame):
         def work():
             try:
                 p = backup_service.create_backup(self.win.config, self.win.db, Path(dest), include_exports=inc)
-                self.after(0, lambda: self.win.toast(t("Backup creato."), "success",
+                self.after(0, lambda: self.win.toast(t("Backup creato."), "success", replaces=t("Backup in corso…"),
                                                      action=(t("Mostra"), lambda: self.win.open_path(p.parent))))
             except Exception as exc:  # noqa: BLE001
-                self.after(0, lambda e=exc: self.win.toast(t("Backup non riuscito: {e}", e=e), "error"))
+                self.after(0, lambda e=exc: self.win.toast(t("Backup non riuscito: {e}", e=e), "error",
+                                                               replaces=t("Backup in corso…")))
         threading.Thread(target=work, daemon=True).start()
 
     def restore(self) -> None:

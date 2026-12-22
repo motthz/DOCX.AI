@@ -79,7 +79,6 @@ class AISetupDialog(Dialog):
         prog.pack(side="left", fill="x", expand=True, padx=(20, 8))
         self.progress = ctk.CTkProgressBar(prog, mode="determinate")
         self.progress.set(0)
-        self.progress.pack(fill="x", pady=(14, 2))
         self.msg = label(prog, "", kind="small", muted=True, anchor="w")
         self.msg.pack(fill="x")
         if auto_model:  # scelta fatta nell'installer: parte subito
@@ -130,6 +129,7 @@ class AISetupDialog(Dialog):
             return
         self._busy = True
         self.install_btn.configure(state="disabled")
+        self.progress.pack(fill="x", pady=(14, 2), before=self.msg)  # a riposo sarebbe una barra vuota
         self.close_btn.configure(text=t("Annulla"))
         self._installer = AIInstaller(self.config.data_root)
         threading.Thread(target=self._worker, args=(self.model_var.get(), self.gpu_var.get(), self.emb_var.get(),

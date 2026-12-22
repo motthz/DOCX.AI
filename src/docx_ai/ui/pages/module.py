@@ -10,7 +10,7 @@ import customtkinter as ctk
 
 from ...llm import field_semantics as fs
 from ..design import C, GAP, font
-from ..i18n import t
+from ..i18n import shown_hint, t
 from ..icons import icon
 from ..widgets import Card, Chip, EmptyState, autowrap, button, label, scrollable
 
@@ -122,7 +122,7 @@ class ModulePage(ctk.CTkFrame):
                 t("ora") if sem == "time" else t(TYPE_LABELS.get(str(typ), str(typ)))
             Chip(r, kind + (" · " + t("obbligatorio") if name in req else ""), "neutral").pack(side="right")
             if (spec or {}).get("description"):
-                autowrap(label(fields.body, spec["description"], kind="caption", muted=True, wraplength=520)).pack(
+                autowrap(label(fields.body, shown_hint(spec["description"]), kind="caption", muted=True, wraplength=520)).pack(
                     fill="x", padx=(2, 0))
 
         tools = Card(grid)

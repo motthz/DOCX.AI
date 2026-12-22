@@ -239,6 +239,16 @@ class MappingEditorDialog:
                 t("Questi campi non hanno una cella e non verranno scritti nel file Excel:\n\n{f}\n\nSalvare comunque?",
                   f=", ".join(empty[:15])), parent=self.top):
             return
+        by_cell: Dict[Any, list] = {}
+        for v in self._rows():
+            if str(v[3]).strip():
+                by_cell.setdefault((str(v[2]), str(v[3]).strip().upper()), []).append(str(v[0]))
+        same = [f"{cell}: {', '.join(names)}" for (_sheet, cell), names in by_cell.items() if len(names) > 1]
+        if same and not messagebox.askyesno(
+                "Stessa cella",
+                t("Più campi scrivono nella stessa cella: nel file resterà solo l'ultimo.\n\n{f}\n\nSalvare comunque?",
+                  f="\n".join(same[:10])), default="no", parent=self.top):
+            return
         self.new_mapping = self._collect_mapping()
         self.result = True
         self.top.destroy()

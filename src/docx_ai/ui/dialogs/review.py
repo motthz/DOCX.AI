@@ -21,9 +21,9 @@ import customtkinter as ctk
 from ...llm.grounding import FieldCheck, GroundingChecker, summarize
 from ...llm.quality_scorer import score as quality_score
 from ...module_manager import LoadedModule
-from ...numformat import enum_label, format_number, format_when, parse_day, parse_number
+from ...numformat import enum_label, format_number, parse_day, parse_number, shown_day, stored_day
 from ..design import C, col, font
-from ..i18n import current_language, t
+from ..i18n import current_language, shown_hint, t
 from ..widgets import Chip, FitScroll, button, label
 from .base import Dialog
 
@@ -37,22 +37,6 @@ AUTOSAVE_S = 20
 
 def _labelize(key: str) -> str:
     return key.replace("_", " ").strip().capitalize()
-
-
-_ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
-
-
-def _shown_day(value: Any) -> str:
-    """Data dell'AI (2026-10-05) come la scrive l'utente e come esce nel documento: 05/10/2026."""
-    text = str(value)
-    return format_when(text) if _ISO_DAY.fullmatch(text.strip()) else text
-
-
-def _stored_day(text: str) -> str:
-    try:
-        return parse_day(text) or text
-    except ValueError:  # 31/02/2026: resta com'e', l'errore si vede all'approvazione
-        return text
 
 
 def _decimal() -> str:
@@ -175,7 +159,7 @@ class ReviewDialog(Dialog):
         self.chips[key] = chip
         if spec.get("description"):
             # la descrizione e' scritta per l'AI: all'utente si chiede la data come la vede nel campo
-            hint = str(spec["description"]).replace("AAAA-MM-GG", t("gg/mm/aaaa"))
+            hint = shown_hint(spec["description"])
             label(row, hint, kind="caption", muted=True, wraplength=560).pack(
                 fill="x", padx=12)
         holder = ctk.CTkFrame(row, fg_color="transparent")
@@ -221,7 +205,7 @@ class ReviewDialog(Dialog):
             label(holder, hint, kind="caption", muted=True).pack(anchor="w")
             self.widgets[key] = (typ, box)
         else:
-            text = "" if value is None else _shown_day(value)
+            text = "" if value is None else shown_day(value)
             if len(text) > 80 or any(k in key.lower() for k in LONG_KEYS) \
                     or "descri" in str(spec.get("description") or "").lower():
                 box = ctk.CTkTextbox(holder, height=80, wrap="word", border_width=1, border_color=C["border"])
@@ -257,8 +241,8 @@ class ReviewDialog(Dialog):
     def _array_to_text(value: Any) -> str:
         if not isinstance(value, list):
             return ""
-        return "\n".join(" ; ".join(f"{k}={_shown_day(v)}" for k, v in item.items()) if isinstance(item, dict)
-                         else _shown_day(item)
+        return "\n".join(" ; ".join(f"{k}={shown_day(v)}" for k, v in item.items()) if isinstance(item, dict)
+                         else shown_day(item)
                          for item in value)
 
     @staticmethod
@@ -273,10 +257,10 @@ class ReviewDialog(Dialog):
                 for part in (p.strip() for p in line.split(";") if p.strip()):
                     if "=" in part:
                         k, v = part.split("=", 1)
-                        obj[k.strip()] = _stored_day(v.strip())
+                        obj[k.strip()] = stored_day(v.strip())
                 out.append(obj)
             else:
-                out.append(_stored_day(line))
+                out.append(stored_day(line))
         return out
 
     # ------------------------------------------------------------------ dati
@@ -288,10 +272,15 @@ class ReviewDialog(Dialog):
         if kind == "string":
             raw = w.get()
             try:
-                return parse_day(raw) or raw
+                day = parse_day(raw)
+                # campo data con cifre che non sono una data ("5/10", "05/10/20263")
+                if day is None and spec.get("format") == "date" and re.fullmatch(r"[\d/.\-\s]*\d[\d/.\-\s]*", raw) \
+                        and shown_day(raw) == raw:
+                    raise ValueError(raw)
+                return day or raw
             except ValueError:
                 if strict:
-                    raise ValueError(t("{field}: questa data non esiste",
+                    raise ValueError(t("{field}: data non valida, scrivila come gg/mm/aaaa",
                                        field=spec.get("title") or _labelize(key))) from None
                 return raw
         if kind == "bool":

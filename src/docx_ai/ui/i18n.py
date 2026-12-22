@@ -133,3 +133,8 @@ def install_tk_translator() -> None:
                          _lookup(message) if isinstance(message, str) else message, **options)
 
         setattr(messagebox, name, wrapper)
+
+
+def shown_hint(description: Any) -> str:
+    """Descrizione di un campo (scritta per l'AI) come la legge l'utente."""
+    return str(description).replace("AAAA-MM-GG", t("gg/mm/aaaa"))
