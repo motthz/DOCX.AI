@@ -13,13 +13,16 @@ from typing import Any, Dict, List, Optional
 import customtkinter as ctk
 
 from ...numformat import format_when
-from ..design import C, col
+from ..design import C, FONT_FAMILY, col
 from ..i18n import t
 from ..widgets import Card, EmptyState, button, label
 
 PAGE_SIZE = 100
 STATUS = [("all", "Tutti"), ("draft", "Bozze"), ("approved", "Approvati"), ("exported", "Esportati")]
 STATUS_LABEL = {"draft": "Bozza", "approved": "Approvato", "exported": "Esportato", "failed": "Fallito"}
+
+
+COLUMNS = {"id": 48, "module": 255, "status": 90, "created": 130, "desc": 400}
 
 
 class HistoryPage(ctk.CTkFrame):
@@ -40,27 +43,30 @@ class HistoryPage(ctk.CTkFrame):
 
         filt = Card(self, padding=12)
         filt.pack(fill="x", pady=(10, 8))
-        f = filt.body
-        self.query = ctk.CTkEntry(f, height=34, placeholder_text=t("Cerca nei documenti compilati…  (Ctrl+F)"))
-        self.query.grid(row=0, column=0, columnspan=4, sticky="ew", padx=(0, 8))
-        self.status = ctk.CTkSegmentedButton(f, values=[t(lbl) for _k, lbl in STATUS], command=lambda v: self.reload())
+        top = ctk.CTkFrame(filt.body, fg_color="transparent")
+        top.pack(fill="x")
+        f = ctk.CTkFrame(filt.body, fg_color="transparent")
+        f.pack(fill="x")
+        self.query = ctk.CTkEntry(top, height=34, placeholder_text=t("Cerca nei documenti compilati…  (Ctrl+F)"))
+        self.status = ctk.CTkSegmentedButton(top, values=[t(lbl) for _k, lbl in STATUS], command=lambda v: self.reload())
         self.status.set(t("Tutti"))
-        self.status.grid(row=0, column=4, columnspan=2, sticky="e")
+        self.status.pack(side="right")
+        self.query.pack(side="left", fill="x", expand=True, padx=(0, 8))
         self.module = ctk.CTkOptionMenu(f, values=[t("Tutti i moduli")], height=30,
                                         command=lambda v: (self._fill_fields(), self.reload()))
-        self.module.grid(row=1, column=0, sticky="ew", pady=(8, 0), padx=(0, 8))
-        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=t("Dal gg/mm/aaaa"), width=130)
-        self.date_from.grid(row=1, column=1, sticky="ew", pady=(8, 0), padx=(0, 8))
-        self.date_to = ctk.CTkEntry(f, height=30, placeholder_text=t("Al gg/mm/aaaa"), width=130)
-        self.date_to.grid(row=1, column=2, sticky="ew", pady=(8, 0), padx=(0, 8))
+        self.module.grid(row=1, column=0, sticky="ew", pady=(8, 0), padx=(0, 6))
+        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=t("Dal gg/mm/aaaa"), width=116)
+        self.date_from.grid(row=1, column=1, sticky="ew", pady=(8, 0), padx=(0, 6))
+        self.date_to = ctk.CTkEntry(f, height=30, placeholder_text=t("Al gg/mm/aaaa"), width=110)
+        self.date_to.grid(row=1, column=2, sticky="ew", pady=(8, 0), padx=(0, 6))
         # filtro generico su un campo del modulo (es. "cliente", "tecnico", "importo"...)
-        self.field_menu = ctk.CTkOptionMenu(f, values=[t("Qualsiasi campo")], height=30, width=170,
+        self.field_menu = ctk.CTkOptionMenu(f, values=[t("Qualsiasi campo")], height=30, width=140,
                                             command=lambda v: self.reload())
-        self.field_menu.grid(row=1, column=3, sticky="ew", pady=(8, 0), padx=(0, 8))
-        self.field_value = ctk.CTkEntry(f, height=30, placeholder_text=t("Valore del campo"), width=190)
-        self.field_value.grid(row=1, column=4, sticky="ew", pady=(8, 0), padx=(0, 8))
+        self.field_menu.grid(row=1, column=3, sticky="ew", pady=(8, 0), padx=(0, 6))
+        self.field_value = ctk.CTkEntry(f, height=30, placeholder_text=t("Valore"), width=90)
+        self.field_value.grid(row=1, column=4, sticky="ew", pady=(8, 0), padx=(0, 6))
         button(f, t("Azzera"), self.clear_filters, kind="ghost", height=30).grid(row=1, column=5, pady=(8, 0))
-        for c in range(5):
+        for c in (0, 3, 4):
             f.columnconfigure(c, weight=1)
         for e in (self.query, self.date_from, self.date_to, self.field_value):
             e.bind("<KeyRelease>", lambda ev: self._schedule(), add="+")
@@ -71,19 +77,18 @@ class HistoryPage(ctk.CTkFrame):
         bar.pack(side="bottom", fill="x", pady=(8, 0))
         table = Card(self, padding=6)
         table.pack(fill="both", expand=True)
-        self._style()
         cols = ("id", "module", "status", "created", "desc")
         self.tree = ttk.Treeview(table.body, columns=cols, show="headings", style="Mai.Treeview",
                                  selectmode="extended")
-        for c_, title, w, anchor in (("id", "#", 60, "e"), ("module", t("Modulo"), 240, "w"),
-                                     ("status", t("Stato"), 100, "w"), ("created", t("Creato"), 140, "w"),
-                                     ("desc", t("Descrizione"), 520, "w")):
+        for c_, title, anchor in (("id", "#", "e"), ("module", t("Modulo"), "w"), ("status", t("Stato"), "w"),
+                                  ("created", t("Creato"), "w"), ("desc", t("Descrizione"), "w")):
             self.tree.heading(c_, text=title, anchor=anchor)  # type: ignore[arg-type]
-            self.tree.column(c_, width=w, anchor=anchor, stretch=(c_ == "desc"))
+            self.tree.column(c_, anchor=anchor, stretch=(c_ == "desc"))
         vsb = ctk.CTkScrollbar(table.body, command=self.tree.yview)
         self.tree.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         self.tree.pack(fill="both", expand=True)
+        self._style()
         self.tree.bind("<Double-1>", lambda e: self.open_selected(), add="+")
         self.tree.bind("<Button-3>", self._context_menu, add="+")
         self.tree.bind("<<TreeviewSelect>>", lambda e: self._update_actions(), add="+")
@@ -105,19 +110,26 @@ class HistoryPage(ctk.CTkFrame):
         win.on("reports", self.reload)
         win.on("modules", self._fill_modules)
         win.on("theme", lambda m: self._style())
+        win.on("scale", self._style)
         self._fill_modules()
         self.reload()
 
     # ------------------------------------------------------------------ stile
     def _style(self) -> None:
         s = ttk.Style(self)
+        zoom = ctk.ScalingTracker.get_widget_scaling(self)  # stessa misura dei controlli intorno
+
+        def f(size: int, *style: str) -> tuple:
+            return (FONT_FAMILY, -round(size * zoom), *style)
         s.configure("Mai.Treeview", background=col("surface"), fieldbackground=col("surface"),
-                    foreground=col("text"), rowheight=32, borderwidth=0, font=("Segoe UI", 11))
+                    foreground=col("text"), rowheight=round(32 * zoom), borderwidth=0, font=f(13))
         s.configure("Mai.Treeview.Heading", background=col("surface_alt"), foreground=col("text_muted"),
-                    font=("Segoe UI", 10, "bold"), relief="flat", borderwidth=0)
+                    font=f(12, "bold"), relief="flat", borderwidth=0)
         s.map("Mai.Treeview", background=[("selected", col("selection"))], foreground=[("selected", col("text"))])
         s.layout("Mai.Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
         if hasattr(self, "tree"):
+            for name, width in COLUMNS.items():
+                self.tree.column(name, width=round(width * zoom))
             self.tree.tag_configure("draft", foreground=col("warning"))
 
     def on_show(self) -> None:

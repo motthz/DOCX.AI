@@ -11,7 +11,7 @@ from ...numformat import format_when
 from ..design import C, GAP, font
 from ..i18n import t
 from ..icons import icon
-from ..widgets import Card, EmptyState, StatCard, autowrap, button, elide, label, scrollable
+from ..widgets import Card, EmptyState, StatCard, autowrap, button, elide, hw_summary, label, scrollable
 
 
 def _greeting() -> str:
@@ -148,5 +148,5 @@ class HomePage(ctk.CTkFrame):
                   text_color=C["warning"]).pack(fill="x", pady=(6, 0))
         from ...llm import hardware
         hw = hardware.refresh_memory()
-        autowrap(label(body, hw.summary(), kind="caption", muted=True, wraplength=320)).pack(fill="x", pady=(8, 10))
+        autowrap(label(body, hw_summary(hw), kind="caption", muted=True, wraplength=320)).pack(fill="x", pady=(8, 10))
         button(body, t("Gestisci componenti AI"), self.win.open_ai_setup, icon_name="cpu").pack(anchor="w")

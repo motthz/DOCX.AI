@@ -141,11 +141,11 @@ class ReportPage(ctk.CTkFrame):
         self.temp = ctk.DoubleVar(value=0.05)
         trow = ctk.CTkFrame(s, fg_color="transparent")
         trow.pack(fill="x")
-        ctk.CTkSlider(trow, from_=0.0, to=0.6, number_of_steps=12, variable=self.temp,
+        self.temp_lbl = label(trow, "0.05", kind="small_b", width=40)
+        self.temp_lbl.pack(side="right", padx=(8, 0))
+        ctk.CTkSlider(trow, from_=0.0, to=0.6, number_of_steps=12, variable=self.temp, width=120,
                       command=lambda v: self.temp_lbl.configure(text=f"{float(v):.2f}")).pack(
             side="left", fill="x", expand=True)
-        self.temp_lbl = label(trow, "0.05", kind="small_b", width=40)
-        self.temp_lbl.pack(side="left", padx=(8, 0))
 
         separator(s).pack(fill="x", pady=16)
         self.ai_info = autowrap(label(s, "", kind="small", muted=True, wraplength=300))

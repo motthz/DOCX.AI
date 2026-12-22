@@ -4,6 +4,7 @@ import sys
 import tkinter as tk
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from tkinter import font as tkfont
 
 if sys.version_info >= (3, 9):
     pass
@@ -147,7 +148,7 @@ DARK_COLORS: Dict[str, str] = {
 FONT_FAMILY = "Segoe UI Variable" if sys.platform == "win32" else "Segoe UI"
 FONT_FAMILY_MONO = "Consolas"
 
-FONTS = {
+FONTS: Dict[str, Tuple[Any, ...]] = {
     "display":      (FONT_FAMILY, 26, "bold"),
     "h1":           (FONT_FAMILY, 22, "bold"),
     "h2":           (FONT_FAMILY, 18, "bold"),
@@ -163,6 +164,27 @@ FONTS = {
     "badge":        (FONT_FAMILY, 8, "bold"),
     "title_bar":    (FONT_FAMILY, 13, "bold"),
 }
+_BASE_FONTS = dict(FONTS)
+_font_scale = 1.0
+
+
+def set_font_scale(factor: float, room: float = 9.0) -> None:
+    """Applica "Dimensione del testo" anche alle finestre Tk (prima restavano sempre al 100%).
+    ``room`` e' l'ingrandimento oltre il quale le finestre piu' alte non stanno nello schermo."""
+    global _font_scale
+    _font_scale = factor = min(factor, room)
+    for key, (family, size, *rest) in _BASE_FONTS.items():
+        FONTS[key] = (family, max(7, round(size * factor)), *rest)
+
+
+def px(win: tk.Misc, n: float) -> int:
+    """Pixel per una misura pensata al 100%: i caratteri Tk crescono con lo zoom di Windows,
+    le finestre no, e al 150% i pulsanti in basso uscivano dal bordo."""
+    try:
+        zoom = max(1.0, float(win.tk.call("tk", "scaling")) / (96 / 72))
+    except (tk.TclError, ValueError):
+        zoom = 1.0
+    return round(n * zoom * _font_scale)
 
 
 def _hex_to_rgb(hex_str: str) -> Tuple[int, int, int]:
@@ -620,7 +642,7 @@ class ToastManager:
 
         lbl_icon = tk.Label(card, text=icon, bg=bg,
                             fg=accent,
-                            font=(FONT_FAMILY, 14, "bold"),
+                            font=FONTS["h3"],
                             padx=10, pady=10, bd=0,
                             highlightthickness=0)
         lbl_icon.pack(side="left", fill="y")
@@ -778,6 +800,9 @@ class ModernTheme:
     def _configure_styles(self):
         s = self.style
         c = self.current_colors()
+        # il testo degli elenchi a discesa usa il carattere di sistema, non quello dello stile
+        tkfont.nametofont("TkTextFont", root=self.root).configure(
+            family=FONTS["body"][0], size=FONTS["body"][1])
         # FR13 sticky scrollbars: width=14 arrowsize=14
         try:
             s.configure("TScrollbar", arrowsize=14, width=14, gripcount=0)
@@ -791,6 +816,8 @@ class ModernTheme:
                     foreground=c["slate_800"],
                     font=FONTS["body"],
                     fieldbackground=c["white"],
+                    # senza questi, col tema scuro i bordi restavano quelli chiari di "clam"
+                    bordercolor=c["slate_300"], lightcolor=c["white"], darkcolor=c["white"],
                     borderwidth=0)
 
         # Root TFrame, TLabel defaults
@@ -906,7 +933,7 @@ class ModernTheme:
         s.configure("Link.TButton",
                     background=c["white"],
                     foreground=c["primary_600"],
-                    font=(FONT_FAMILY, 10, "underline"),
+                    font=(FONT_FAMILY, FONTS["body"][1], "underline"),
                     padding=(0, 0), relief="flat", borderwidth=0)
         s.map("Link.TButton",
               background=[("active", c["primary_50"])])
@@ -984,19 +1011,23 @@ class ModernTheme:
         # Notebook (tabs)
         s.configure("TNotebook",
                     background=c["slate_100"],
+                    bordercolor=c["slate_200"], lightcolor=c["slate_200"], darkcolor=c["slate_200"],
                     borderwidth=0,
                     tabmargins=(0, 0, 0, 0))
         s.configure("TNotebook.Tab",
                     background=c["slate_100"],
                     foreground=c["slate_600"],
-                    font=(FONT_FAMILY, 10, "bold"),
+                    font=FONTS["body_bold"],
                     padding=(18, 8),
+                    bordercolor=c["slate_200"], lightcolor=c["slate_100"], darkcolor=c["slate_100"],
                     borderwidth=0)
         s.map("TNotebook.Tab",
               background=[("selected", c["white"]),
                           ("active", c["slate_200"]),
                           ("disabled", c["slate_100"])],
-              foreground=[("selected", c["primary_600"]),
+              lightcolor=[("selected", c["white"]), ("", c["slate_100"])],
+              bordercolor=[("selected", c["slate_300"]), ("", c["slate_200"])],
+              foreground=[("selected", c["primary_400" if self.theme_name == "dark" else "primary_600"]),
                           ("active", c["slate_800"])])
 
         s.configure("TNotebook.Tab.selected",
@@ -1010,8 +1041,9 @@ class ModernTheme:
         s.configure("Card.TNotebook.Tab",
                     background=c["slate_50"],
                     foreground=c["slate_500"],
-                    font=(FONT_FAMILY, 10, "bold"),
+                    font=FONTS["body_bold"],
                     padding=(20, 10),
+                    bordercolor=c["slate_200"], lightcolor=c["slate_100"], darkcolor=c["slate_100"],
                     borderwidth=0)
         s.map("Card.TNotebook.Tab",
               background=[("selected", c["white"]),
@@ -1040,14 +1072,17 @@ class ModernTheme:
                     troughcolor=c["slate_100"],
                     arrowcolor=c["slate_400"],
                     borderwidth=0, relief="flat",
+                    bordercolor=c["slate_100"], lightcolor=c["slate_200"], darkcolor=c["slate_200"],
                     width=10, arrowsize=10)
-        s.map("Vertical.TScrollbar",
-              background=[("active", c["primary_400"])])
+        for bar in ("Vertical.TScrollbar", "Horizontal.TScrollbar"):
+            s.map(bar, background=[("disabled", c["slate_100"]), ("active", c["primary_400"])],
+                  arrowcolor=[("disabled", c["slate_300"])])
         s.configure("Horizontal.TScrollbar",
                     background=c["slate_200"],
                     troughcolor=c["slate_100"],
                     arrowcolor=c["slate_400"],
                     borderwidth=0, relief="flat",
+                    bordercolor=c["slate_100"], lightcolor=c["slate_200"], darkcolor=c["slate_200"],
                     height=10, arrowsize=10)
 
         # Treeview — moduli / storico
@@ -1056,13 +1091,14 @@ class ModernTheme:
                     fieldbackground=c["white"],
                     foreground=c["slate_800"],
                     font=FONTS["body"],
-                    rowheight=30,
+                    rowheight=px(self.root, 30),
                     borderwidth=0,
+                    bordercolor=c["slate_200"], lightcolor=c["white"], darkcolor=c["white"],
                     relief="flat")
         s.configure("Treeview.Heading",
                     background=c["slate_100"],
                     foreground=c["slate_700"],
-                    font=(FONT_FAMILY, 9, "bold"),
+                    font=FONTS["body_sm_bold"],
                     padding=(10, 8),
                     borderwidth=0,
                     relief="flat")
@@ -1410,6 +1446,10 @@ def center_window(win: tk.Misc,
         sh = win.winfo_screenheight()
     except Exception:
         return
+    if w is not None:
+        w = px(win, w)
+    if h is not None:
+        h = px(win, h)
     if w is None:
         try:
             w = win.winfo_reqwidth()

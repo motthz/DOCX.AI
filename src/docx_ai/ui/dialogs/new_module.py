@@ -12,7 +12,7 @@ import customtkinter as ctk
 from ..design import C, font
 from ..i18n import t
 from ..icons import icon
-from ..widgets import button, label
+from ..widgets import FitScroll, button, label
 from .base import Dialog
 
 
@@ -31,9 +31,11 @@ class NewModuleDialog(Dialog):
         self.template: Optional[Path] = None
         self.mode = ctk.StringVar(value="template")
 
-        label(self.body, t("Come vuoi crearlo?"), kind="h4").pack(anchor="w")
-        modes = ctk.CTkFrame(self.body, fg_color="transparent")
-        modes.pack(fill="x", pady=(6, 14))
+        body = FitScroll(self.body)  # schermi bassi o testo ingrandito: si scorre invece di tagliare
+        body.pack(fill="both", expand=True)
+        label(body, t("Come vuoi crearlo?"), kind="h4").pack(anchor="w")
+        modes = ctk.CTkFrame(body, fg_color="transparent")
+        modes.pack(fill="x", pady=(4, 10))
         modes.columnconfigure((0, 1), weight=1, uniform="m")
         self._cards = {}
         for col, (key, ic, title, desc) in enumerate((
@@ -44,16 +46,16 @@ class NewModuleDialog(Dialog):
             card = ctk.CTkFrame(modes, fg_color=C["surface"], border_width=2, border_color=C["border"],
                                 corner_radius=12, cursor="hand2")
             card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 6, 6 if col == 0 else 0))
-            ctk.CTkLabel(card, text="", image=icon(ic, 26, "primary")).pack(anchor="w", padx=14, pady=(14, 4))
+            ctk.CTkLabel(card, text="", image=icon(ic, 24, "primary")).pack(anchor="w", padx=14, pady=(10, 2))
             ctk.CTkLabel(card, text=title, font=font("body_b"), text_color=C["text"], anchor="w").pack(
                 fill="x", padx=14)
             ctk.CTkLabel(card, text=desc, font=font("small"), text_color=C["text_muted"], anchor="w",
-                         justify="left", wraplength=300).pack(fill="x", padx=14, pady=(2, 14))
+                         justify="left", wraplength=300).pack(fill="x", padx=14, pady=(0, 10))
             for w in [card, *card.winfo_children()]:
                 w.bind("<Button-1>", lambda e, k=key: self._choose(k), add="+")
             self._cards[key] = card
 
-        form = ctk.CTkFrame(self.body, fg_color="transparent")
+        form = ctk.CTkFrame(body, fg_color="transparent")
         form.pack(fill="x")
         form.columnconfigure(1, weight=1)
         from ..dnd import FileDropZone
@@ -70,7 +72,7 @@ class NewModuleDialog(Dialog):
         self.name = ctk.CTkEntry(form, height=34, placeholder_text=t("es. Verbale di riunione, Richiesta d'acquisto, Rapporto intervento"))
         self.name.grid(row=1, column=1, sticky="ew", pady=6)
         label(form, t("Descrizione"), kind="body_b").grid(row=2, column=0, sticky="nw", padx=(0, 12), pady=6)
-        self.desc = ctk.CTkTextbox(form, height=56, border_width=1, border_color=C["border"])
+        self.desc = ctk.CTkTextbox(form, height=50, border_width=1, border_color=C["border"])
         self.desc.grid(row=2, column=1, sticky="ew", pady=6)
         label(form, t("Tipo di documento"), kind="body_b").grid(row=4, column=0, sticky="w", padx=(0, 12), pady=6)
         self.doc_type = ctk.CTkComboBox(form, height=34, values=[t(d) for d in DOC_TYPES])

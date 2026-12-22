@@ -79,7 +79,13 @@ def label(parent, text: str = "", *, kind: str = "body", muted: bool = False, **
     return ctk.CTkLabel(parent, text=text, font=font(kind), **kw)
 
 
-def autowrap(lbl: ctk.CTkLabel) -> ctk.CTkLabel:
+def hw_summary(hw: Any) -> str:
+    """Riga "RAM · CPU · GPU" nella lingua dell'interfaccia."""
+    return t("RAM {a} GB libera su {b} GB · CPU {c} core · GPU: {g}", a=hw.ram_available_gb, b=hw.ram_total_gb,
+             c=hw.cpu_cores, g=(", ".join(hw.gpus) or t("nessuna rilevata")) + (" (Vulkan)" if hw.vulkan else ""))
+
+
+def autowrap(lbl: ctk.CTkLabel, limit: Optional[int] = None) -> ctk.CTkLabel:
     """Manda a capo il testo alla larghezza reale dell'etichetta (con un wraplength
     fisso il testo viene tagliato se lo spazio e' minore, es. con lo zoom di Windows)."""
     inner = getattr(lbl, "_label", None)
@@ -93,9 +99,11 @@ def autowrap(lbl: ctk.CTkLabel) -> ctk.CTkLabel:
             w = lbl.winfo_width()
             # isteresi: piccole variazioni (es. barra di scorrimento che compare) non
             # devono innescare un ciclo a-capo -> altezza -> larghezza
-            if w > 1 and abs(w - state["w"]) >= 40:
+            # (se lo spazio diminuisce pero' si riapplica sempre, o il testo resta tagliato)
+            if w > 1 and (w < state["w"] - 2 or w >= state["w"] + 40):
                 state["w"] = w
-                inner.configure(wraplength=max(40, w - 8))
+                width = w - 8 if limit is None else min(w - 8, limit)
+                inner.configure(wraplength=max(40, width))
         except Exception:  # noqa: BLE001
             pass
 
@@ -156,8 +164,8 @@ class EmptyState(ctk.CTkFrame):
                               corner_radius=44, fg_color=C["primary_soft"])
         circle.pack(pady=(24, 12))
         ctk.CTkLabel(self, text=heading, font=font("h3"), text_color=C["text"]).pack()
-        ctk.CTkLabel(self, text=text, font=font("body"), text_color=C["text_muted"],
-                     wraplength=wraplength, justify="center").pack(pady=(4, 12))
+        autowrap(ctk.CTkLabel(self, text=text, font=font("body"), text_color=C["text_muted"],
+                              wraplength=wraplength, justify="center"), limit=wraplength).pack(fill="x", pady=(4, 12))
         if action:
             button(self, action[0], action[1], kind="primary", icon_name="plus").pack(
                 pady=(0, 8 if secondary else 24))
@@ -475,8 +483,8 @@ def section(parent, heading: str, sub: str = "") -> ctk.CTkFrame:
     f = ctk.CTkFrame(parent, fg_color="transparent")
     ctk.CTkLabel(f, text=heading, font=font("h4"), text_color=C["text"], anchor="w").pack(anchor="w")
     if sub:
-        ctk.CTkLabel(f, text=sub, font=font("small"), text_color=C["text_muted"], anchor="w",
-                     justify="left", wraplength=560).pack(anchor="w")
+        autowrap(ctk.CTkLabel(f, text=sub, font=font("small"), text_color=C["text_muted"], anchor="w",
+                              justify="left", wraplength=560)).pack(fill="x")
     return f
 
 

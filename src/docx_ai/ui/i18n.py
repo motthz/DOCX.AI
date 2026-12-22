@@ -86,10 +86,15 @@ def install_tk_translator() -> None:
     import tkinter as tk
     from tkinter import messagebox, ttk
 
+    from customtkinter import CTkBaseClass, CTkFrame
+
     orig_options = tk.Misc._options
 
     def _options(self, cnf, kw=None):  # type: ignore[no-untyped-def]
-        if _catalog:
+        # i controlli CustomTkinter ricevono testi gia' passati da t(): ritradurli cambiava anche
+        # i nomi scritti dall'utente (il modulo "Richiesta d'acquisto" diventava "Purchase request")
+        owner = getattr(self, "master", None)
+        if _catalog and not (isinstance(owner, CTkBaseClass) and not isinstance(owner, CTkFrame)):
             for d in (cnf, kw):
                 if isinstance(d, dict):
                     for k in _TEXT_KEYS:

@@ -56,7 +56,7 @@ class DocumentsPage(ctk.CTkFrame):
             autowrap(ctk.CTkLabel(box, text=desc, font=font("small"), text_color=C["text_muted"], anchor="w",
                                   justify="left", wraplength=360)).pack(fill="x")
             button(card.body, t("Apri"), cmd, kind="primary", icon_name="arrow-right", height=30).pack(
-                anchor="e", pady=(10, 0))
+                side="bottom", anchor="e", pady=(10, 0))  # allineati anche se una descrizione e' piu' lunga
 
     def _open(self, factory) -> None:
         try:

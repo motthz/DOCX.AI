@@ -6,6 +6,7 @@ import os
 import shutil
 import threading
 import webbrowser
+from datetime import datetime
 from pathlib import Path
 from tkinter import filedialog, messagebox
 from typing import Any, Callable, Dict, List, Tuple
@@ -18,9 +19,20 @@ from ...services import backup_service, diagnostics
 from .. import design
 from ..design import GAP
 from ..i18n import LANGS, t
-from ..widgets import Card, autowrap, button, label, scrollable
+from ..widgets import Card, FitScroll, autowrap, button, hw_summary, label, scrollable
 
 DOCS_URL = "https://github.com/motthz/DOCX.AI/blob/main/docs/guida-utente.md"
+
+# i nomi interni dei profili (config.yaml) non dicono nulla a chi usa l'app
+PROFILE_LABELS = {"balanced": "Equilibrato (consigliato)", "fastest": "Più veloce",
+                  "compatibility": "Leggero (poca RAM)", "best_quality": "Più preciso"}
+
+
+def _when(iso: str) -> str:
+    try:
+        return datetime.fromisoformat(iso).strftime("%d/%m/%Y %H:%M")
+    except ValueError:
+        return iso
 
 
 class SettingsPage(ctk.CTkFrame):
@@ -91,7 +103,7 @@ class SettingsPage(ctk.CTkFrame):
             self.win.emit("setting", key)
             if on_change:
                 on_change(var.get())
-        ctk.CTkSwitch(right, text="", variable=var, command=_set).pack()
+        ctk.CTkSwitch(right, text="", width=0, variable=var, command=_set).pack()
 
     # ------------------------------------------------------------------ sezioni
     def _appearance(self) -> None:
@@ -108,11 +120,13 @@ class SettingsPage(ctk.CTkFrame):
                      on_change=lambda v: self._ask_restart())
         right = self._row(b, t("Dimensione del testo e dei controlli"),
                           t("Ingrandisce tutta l'interfaccia (utile su schermi piccoli o per leggere meglio)."))
-        scale_lbl = label(right, f"{int(float(self.s.get('ui.scale')) * 100)}%", kind="small_b", width=48)
+        top = round(design.max_ui_scale(self.win.root) * 100)
+        cur = round(min(design.user_scale() * 100, top))
+        scale_lbl = label(right, f"{cur}%", kind="small_b", width=48)
         scale_lbl.pack(side="right", padx=(8, 0))
-        sl = ctk.CTkSlider(right, from_=80, to=160, number_of_steps=8, width=220)
-        sl.set(float(self.s.get("ui.scale")) * 100)
-        sl.configure(command=lambda v: scale_lbl.configure(text=f"{int(v)}%"))
+        sl = ctk.CTkSlider(right, from_=80, to=top, number_of_steps=(top - 80) // 10, width=220)
+        sl.set(cur)
+        sl.configure(command=lambda v: scale_lbl.configure(text=f"{round(v)}%"))
         sl.bind("<ButtonRelease-1>", lambda e: self._apply_scale(sl.get()), add="+")
         sl.pack(side="right")
         right = self._row(b, t("Scorciatoie da tastiera"), t("Tutte le funzioni principali sono raggiungibili da tastiera."))
@@ -130,9 +144,13 @@ class SettingsPage(ctk.CTkFrame):
 
     def _apply_scale(self, value: float) -> None:
         factor = round(value / 100, 2)
+        factor = min(factor, design.max_ui_scale(self.win.root))
         old = design.user_scale()
         self.s.set("ui.scale", factor)
-        design.set_ui_scale(factor)
+        design.set_ui_scale(factor, self.win.root)
+        self.win.legacy_theme._configure_styles()
+        self.win.fit_min_size()
+        self.win.emit("scale")
         try:
             self.win.sidebar.apply_scale(old, design.user_scale())
         except Exception:  # noqa: BLE001
@@ -141,11 +159,11 @@ class SettingsPage(ctk.CTkFrame):
     def _ai(self) -> None:
         from ...llm import hardware
         hw = hardware.detect()
-        b = self._card(t("Intelligenza artificiale"), hw.summary())
+        b = self._card(t("Intelligenza artificiale"), hw_summary(hw))
         profiles = list(self.win.config.available_profiles())
-        self._option(b, t("Profilo"), t("balanced = consigliato (il modello più preciso installato) · fastest = sempre il "
-                                        "modello veloce · compatibility = modello veloce e meno RAM"), "llm.profile",
-                     [(p, p) for p in profiles], on_change=self._profile_changed)
+        self._option(b, t("Profilo"), t("Quale modello usare tra quelli installati: il più preciso, il più veloce o "
+                                        "il più leggero per i PC con poca RAM."), "llm.profile",
+                     [(t(PROFILE_LABELS.get(p, p)), p) for p in profiles], on_change=self._profile_changed)
         gpu_sub = (t("GPU compatibile rilevata: {g}.", g=", ".join(hw.gpus)) if hw.vulkan and hw.gpus
                    else t("Nessuna GPU Vulkan rilevata: si usa la CPU."))
         self._option(b, t("Accelerazione GPU"), gpu_sub + " " + t("Richiede il runtime GPU (Componenti AI)."),
@@ -204,7 +222,8 @@ class SettingsPage(ctk.CTkFrame):
         b = self._card(t("Aiuto e supporto"))
         right = self._row(b, t("Guida"), t("Manuale d'uso con esempi e domande frequenti."))
         button(right, t("Apri guida"), self.win.show_help, icon_name="circle-help").pack(side="left")
-        button(right, t("Guida online"), lambda: webbrowser.open(DOCS_URL), kind="ghost",
+        button(right, t("Guida online"), lambda: webbrowser.open(
+            DOCS_URL.replace("guida-utente", "user-guide") if self.s.get("ui.lang") == "en-US" else DOCS_URL), kind="ghost",
                icon_name="external-link").pack(side="left", padx=(6, 0))
         right = self._row(b, t("Tour guidato"), t("Rivedi la presentazione delle funzioni principali."))
         button(right, t("Avvia tour"), self.win.start_tour, icon_name="play").pack()
@@ -224,8 +243,9 @@ class SettingsPage(ctk.CTkFrame):
         right = self._row(b, t("Controlla aggiornamenti"), t("Cerca subito una nuova versione su GitHub."))
         self._update_box = right
         self._render_update()
-        label(b, t("Copyright © 2026 DOCX.AI. Tutti i diritti riservati. Componenti di terze parti "
-                   "con licenze nella cartella LICENSES."), kind="small", muted=True, wraplength=900).pack(anchor="w")
+        autowrap(label(b, t("Copyright © 2026 DOCX.AI. Tutti i diritti riservati. Componenti di terze parti "
+                            "con licenze nella cartella LICENSES."), kind="small", muted=True,
+                       wraplength=900)).pack(fill="x")
         lic = self.win.config.app_root / "LICENSES"
         if not lic.is_dir():
             lic = self.win.config.app_root / "_internal" / "LICENSES"
@@ -254,20 +274,26 @@ class SettingsPage(ctk.CTkFrame):
             self.win.restart()
 
     def _shortcuts(self) -> None:
-        text = "\n".join([
-            "Ctrl+1…6   " + t("vai alle schede (Home, Compila, Storico, Modulo, Documenti AI, Impostazioni)"),
-            "Ctrl+Tab   " + t("scheda successiva"),
-            "Ctrl+N     " + t("nuovo modulo"),
-            "Ctrl+E     " + t("genera la bozza del documento"),
-            "Ctrl+F     " + t("cerca nello storico"),
-            "Ctrl+B     " + t("mostra/nascondi la barra laterale"),
-            "Ctrl+,     " + t("impostazioni"),
-            "F1         " + t("guida"),
-            "F5         " + t("ricarica i moduli"),
-            "Esc        " + t("chiude la finestra di dialogo"),
-            "Canc       " + t("elimina i documenti selezionati (Storico)"),
-        ])
-        messagebox.showinfo(t("Scorciatoie da tastiera"), text, parent=self.win.root)
+        from ..dialogs.base import Dialog
+        dlg = Dialog(self.win.root, t("Scorciatoie da tastiera"), width=580, height=640, icon_name="keyboard")
+        box = FitScroll(dlg.body)
+        box.pack(fill="both", expand=True)
+        box.columnconfigure(1, weight=1)
+        for i, (keys, what) in enumerate((
+                ("Ctrl+1…6", t("vai alle schede (Home, Compila, Storico, Modulo, Documenti AI, Impostazioni)")),
+                ("Ctrl+Tab", t("scheda successiva")),
+                ("Ctrl+N", t("nuovo modulo")),
+                ("Ctrl+E", t("genera la bozza del documento")),
+                ("Ctrl+F", t("cerca nello storico")),
+                ("Ctrl+B", t("mostra/nascondi la barra laterale")),
+                ("Ctrl+,", t("impostazioni")),
+                ("F1", t("guida")),
+                ("F5", t("ricarica i moduli")),
+                ("Esc", t("chiude la finestra di dialogo")),
+                (t("Canc"), t("elimina i documenti selezionati (Storico)")))):
+            label(box, keys, kind="body_b").grid(row=i, column=0, sticky="nw", padx=(4, 20), pady=4)
+            label(box, what, wraplength=360).grid(row=i, column=1, sticky="w", pady=4)
+        button(dlg.footer, t("Chiudi"), dlg.close).pack(side="right", padx=20, pady=12)
 
     def backup_now(self) -> None:
         self.win.show_page("settings")
@@ -303,7 +329,7 @@ class SettingsPage(ctk.CTkFrame):
         if not messagebox.askyesno(
                 t("Ripristina backup"),
                 t("Ripristinare il backup del {d} (versione {v})?\n\nI dati attuali verranno sostituiti (ne resta "
-                  "una copia di sicurezza). L'app si riavvierà.", d=info.get("created", "?")[:16].replace("T", " "),
+                  "una copia di sicurezza). L'app si riavvierà.", d=_when(info.get("created", "?")),
                   v=info.get("version", "?")), parent=self.win.root, icon="warning"):
             return
         backup_service.schedule_restore(self.win.config, Path(f))

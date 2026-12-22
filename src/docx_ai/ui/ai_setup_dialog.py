@@ -17,7 +17,7 @@ from ..llm.embeddings import EMBED_MODEL_PATH
 from .design import C, font
 from .dialogs.base import Dialog
 from .i18n import t
-from .widgets import Chip, button, label
+from .widgets import Chip, FitScroll, button, hw_summary, label
 
 LOG = logging.getLogger(__name__)
 
@@ -34,36 +34,38 @@ class AISetupDialog(Dialog):
         self._busy = False
         self.hw = hardware.refresh_memory(hardware.detect())
 
-        label(self.body, self.hw.summary(), kind="small", muted=True, wraplength=640).pack(anchor="w")
-        self.status_box = ctk.CTkFrame(self.body, fg_color=C["surface"], corner_radius=10, border_width=1,
+        body = FitScroll(self.body)  # sugli schermi bassi le ultime opzioni restavano tagliate
+        body.pack(fill="both", expand=True)
+        label(body, hw_summary(self.hw), kind="small", muted=True, wraplength=640).pack(anchor="w")
+        self.status_box = ctk.CTkFrame(body, fg_color=C["surface"], corner_radius=10, border_width=1,
                                        border_color=C["border"])
         self.status_box.pack(fill="x", pady=(8, 12))
         self._render_status()
 
-        label(self.body, t("Modello da installare"), kind="h4").pack(anchor="w")
+        label(body, t("Modello da installare"), kind="h4").pack(anchor="w")
         rec = auto_model if auto_model in MODELS else self.hw.recommended_model()
         self.model_var = ctk.StringVar(value=rec)
         for name, info in MODELS.items():
             if info.get("hidden") and name != rec:
                 continue
             text = t(info["label"]) + ("  ·  " + t("consigliato per questo PC") if name == rec else "")
-            ctk.CTkRadioButton(self.body, text=text, value=name, variable=self.model_var,
+            ctk.CTkRadioButton(body, text=text, value=name, variable=self.model_var,
                                font=font("body")).pack(anchor="w", pady=2)
 
-        label(self.body, t("Opzioni"), kind="h4").pack(anchor="w", pady=(12, 0))
+        label(body, t("Opzioni"), kind="h4").pack(anchor="w", pady=(12, 0))
         self.gpu_var = ctk.BooleanVar(value=self.hw.gpu_accel)
-        ctk.CTkCheckBox(self.body, text=t("Accelerazione GPU (Vulkan, ~30 MB in più)"), variable=self.gpu_var,
+        ctk.CTkCheckBox(body, text=t("Accelerazione GPU (Vulkan, ~30 MB in più)"), variable=self.gpu_var,
                         font=font("body")).pack(anchor="w", pady=2)
         if not self.hw.vulkan:
-            label(self.body, t("Nessun driver Vulkan rilevato: verrà usata la CPU."), kind="caption",
+            label(body, t("Nessun driver Vulkan rilevato: verrà usata la CPU."), kind="caption",
                   muted=True).pack(anchor="w", padx=(30, 0))
         self.emb_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(self.body, text=t(next(iter(EMBEDDING_MODEL.values()))["label"]), variable=self.emb_var,
+        ctk.CTkCheckBox(body, text=t(next(iter(EMBEDDING_MODEL.values()))["label"]), variable=self.emb_var,
                         font=font("body")).pack(anchor="w", pady=2)
         self.vision_var = ctk.BooleanVar(value=False)
-        ctk.CTkCheckBox(self.body, text=t(next(iter(VISION_MODEL.values()))["label"]), variable=self.vision_var,
+        ctk.CTkCheckBox(body, text=t(next(iter(VISION_MODEL.values()))["label"]), variable=self.vision_var,
                         font=font("body")).pack(anchor="w", pady=2)
-        label(self.body, t("I file vengono salvati in: {p}", p=config.data_root), kind="caption", muted=True,
+        label(body, t("I file vengono salvati in: {p}", p=config.data_root), kind="caption", muted=True,
               wraplength=640).pack(anchor="w", pady=(10, 4))
 
         self.install_btn = button(self.footer, t("Scarica e installa"), self.start, kind="primary",

@@ -145,23 +145,49 @@ class MainWindow:
     # ------------------------------------------------------------------ layout
     def _restore_geometry(self) -> None:
         g = self.db.get_setting("ui.geometry")
+        # CustomTkinter moltiplica le misure per lo zoom di Windows, lo schermo e' in pixel veri:
+        # al 150% la finestra si apriva piu' grande dello schermo
+        dpi = ctk.ScalingTracker.get_window_scaling(self.root) or 1.0
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        room_w, room_h = design.screen_room(self.root)
+        design.set_ui_scale(min(design.user_scale(), design.max_ui_scale(self.root)), self.root)
+        self.legacy_theme._configure_styles()
         ok = False
         if g and "x" in g and "+" in g:
             try:
                 size, x, y = g.split("+")[0], int(g.split("+")[1]), int(g.split("+")[2])
                 w, h = (int(v) for v in size.split("x"))
-                ok = 600 < w <= sw + 50 and 400 < h <= sh + 50 and -50 < x < sw - 100 and -50 < y < sh - 100
+                ok = 600 < w <= room_w + 50 and 400 < h <= room_h + 50 and -50 < x < sw - 100 and -50 < y < sh - 100
             except (ValueError, IndexError):
                 ok = False
         if ok:
             self.root.geometry(g)
         else:
-            w, h = min(1320, int(sw * 0.85)), min(860, int(sh * 0.85))
-            self.root.geometry(f"{w}x{h}+{(sw - w) // 2}+{max(0, (sh - h) // 3)}")
+            w, h = min(1320, max(int(room_w * 0.85), int(min(room_w, design.MIN_SIZE[0] * design.user_scale())))), min(860, int(room_h * 0.94))
+            self.root.geometry(f"{w}x{h}+{int(sw - w * dpi) // 2}+{max(0, int(sh - h * dpi) // 3)}")
         if self.db.get_setting("ui.zoomed") == "1":
             self.root.after(10, lambda: self.root.state("zoomed"))
-        self.root.minsize(1000, 640)
+        self.fit_min_size(grow=False)  # la dimensione appena chiesta non e' ancora quella vera
+
+    def fit_min_size(self, grow: bool = True) -> None:
+        """Finestra minima proporzionata alla dimensione del testo, senza superare lo schermo."""
+        room_w, room_h = design.screen_room(self.root)
+        scale = design.user_scale()
+        w, h = (int(min(m * max(1.0, scale), room)) for m, room in zip(design.MIN_SIZE, (room_w, room_h)))
+        self.root.minsize(w, h)
+        if not grow:
+            return
+        dpi = ctk.ScalingTracker.get_window_scaling(self.root) or 1.0
+        try:
+            size, x, y = self.root.geometry().split("+", 2)
+            cur_w, cur_h = (int(v) for v in size.split("x"))
+        except ValueError:
+            return
+        if (cur_w < w or cur_h < h) and self.root.state() == "normal":
+            new_w, new_h = max(cur_w, w), max(cur_h, h)
+            left = max(0, min(int(x), int(self.root.winfo_screenwidth() - new_w * dpi)))
+            top = max(0, min(int(y), int((room_h - new_h) * dpi)))
+            self.root.geometry(f"{new_w}x{new_h}+{left}+{top}")
 
     def _build_header(self) -> None:
         hdr = ctk.CTkFrame(self.root, fg_color=C["header"], corner_radius=0, height=64)
@@ -235,6 +261,7 @@ class MainWindow:
             ctk.CTkFrame(bar, width=1, height=14, fg_color=("#334155", "#334155")).pack(side="left")
         ctk.CTkLabel(bar, text=t("Offline · Locale · Privacy first"), font=font("caption"),
                      text_color=("#64748b", "#64748b")).pack(side="right", padx=14)
+        self.on("reports", self.refresh_status)  # "Oggi" restava fermo dopo un'importazione o un'eliminazione
 
     def refresh_status(self) -> None:
         try:
