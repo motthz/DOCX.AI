@@ -60,13 +60,19 @@ class TableImportDialog(Dialog):
         except Exception as exc:  # noqa: BLE001
             self.win.toast(t("File non leggibile: {e}", e=exc), "error")
             return
-        self.file_lbl.configure(text=t("{name} · {n} righe", name=Path(f).name, n=len(self.table.rows)))
+        n_rows = len(self.table.rows)
+        self.file_lbl.configure(text=t("{name} · 1 riga", name=Path(f).name) if n_rows == 1 else
+                                t("{name} · {n} righe", name=Path(f).name, n=n_rows))
+        if not self.table.headers:
+            self.win.toast(t("Il file è vuoto: serve una riga di intestazione e almeno una riga di dati."), "warning")
+            return
         self._render()
 
     def _render(self) -> None:
         for w in self.grid_box.winfo_children():
             w.destroy()
         assert self.table is not None
+        self.menus.clear()
         mapping = import_service.suggest_mapping(self.table.headers, self.mod.schema or {})
         choices = [NONE] + self.table.headers
         self.desc_col.configure(values=choices)
@@ -77,14 +83,15 @@ class TableImportDialog(Dialog):
         label(self.grid_box, t("Campo del modulo"), kind="small_b").grid(row=0, column=0, sticky="w", padx=8, pady=4)
         label(self.grid_box, t("Colonna del file"), kind="small_b").grid(row=0, column=1, sticky="w", padx=8)
         for i, (field, col_name) in enumerate(mapping.items(), 1):
-            label(self.grid_box, field.replace("_", " ").capitalize()).grid(row=i, column=0, sticky="w", padx=8, pady=3)
+            spec = ((self.mod.schema or {}).get("properties", {}).get(field)) or {}
+            label(self.grid_box, spec.get("title") or field.replace("_", " ").capitalize()).grid(row=i, column=0, sticky="w", padx=8, pady=3)
             m = ctk.CTkOptionMenu(self.grid_box, values=choices, height=28)
             m.set(col_name or NONE)
             m.grid(row=i, column=1, sticky="ew", padx=8, pady=3)
             self.menus[field] = m
         n_map = sum(1 for v in mapping.values() if v)
         self.info.configure(text=t("{n} campi associati automaticamente su {tot}", n=n_map, tot=len(mapping)))
-        self.go.configure(state="normal")
+        self.go.configure(state="normal" if self.table.rows else "disabled")
 
     def run(self) -> None:
         if self.table is None:
@@ -92,8 +99,15 @@ class TableImportDialog(Dialog):
         mapping = {f: (m.get() if m.get() != NONE else None) for f, m in self.menus.items()}
         status = "approved" if self.status.get() == t("Documenti approvati") else "draft"
         desc = self.desc_col.get()
-        ids = import_service.import_rows(self.win.db, self.mod, self.table, mapping, status=status,
-                                         description_column=None if desc == NONE else desc)
+        if not any(mapping.values()):
+            self.win.toast(t("Associa almeno una colonna a un campo del modulo."), "warning")
+            return
+        try:
+            ids = import_service.import_rows(self.win.db, self.mod, self.table, mapping, status=status,
+                                             description_column=None if desc == NONE else desc)
+        except Exception as exc:  # noqa: BLE001
+            self.win.toast(t("Importazione non riuscita: {e}", e=exc), "error")
+            return
         self.win.emit("reports")
         self.win.toast(t("Importato 1 documento.") if len(ids) == 1 else t("Importati {n} documenti.", n=len(ids)),
                        "success")

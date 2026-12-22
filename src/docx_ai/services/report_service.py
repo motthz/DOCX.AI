@@ -22,6 +22,7 @@ from ..llm import prefill
 from ..llm.json_pipeline import NO_AI_BACKEND, ExtractionResult, JsonPipeline
 from ..llm.llama_server import LlamaServerOptions, LlamaServer, MockLlamaServer
 from ..llm.text_cleanup import clean_user_text
+from ..numformat import enum_label
 from ..module_manager import LoadedModule, ModuleManager
 from ..security import sha256_file
 from .context_service import ContextService
@@ -75,8 +76,20 @@ def _export_pdf_isolated(pdf_path: Path, data: Dict[str, Any], schema: Dict[str,
 _ISO_DAY = re.compile(r"(\d{4})-(\d{2})-(\d{2})")
 
 
+def _shown(data: Dict[str, Any], schema: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Dati del documento come vanno stampati; le voci degli elenchi senza trattini bassi."""
+    out: Dict[str, Any] = _for_document(data)
+    for key, spec in ((schema or {}).get("properties") or {}).items():
+        if (spec or {}).get("enum") and isinstance(out.get(key), str):
+            text = enum_label(out[key])
+            out[key] = "" if text.strip().lower() == "non specificato" else text
+    return out
+
+
 def _for_document(value: Any) -> Any:
     """Copia dei dati per i documenti esportati: "NON_SPECIFICATO" -> "" (e tolto dagli elenchi)."""
+    if isinstance(value, bool):  # nel Word usciva "True"/"False"
+        return "Sì" if value else "No"
     if isinstance(value, dict):
         return {k: _for_document(v) for k, v in value.items()}
     if isinstance(value, list):
@@ -279,7 +292,9 @@ class ReportService:
                    for s in ((mod.schema or {}).get("properties") or {}).values()):
             return None
         try:
-            rows = self.db.list_reports(module_id=mod.id, status="approved", limit=1)
+            # un documento approvato diventa subito "esportato": cercando solo gli
+            # "approvati" l'ultimo valore non si trovava quasi mai
+            rows = self.db.list_approved_reports(mod.id, limit=1)
             data = json.loads(rows[0].get("final_json") or "null") if rows else None
         except Exception:  # noqa: BLE001 - senza storico il campo lo compila l'AI
             return None
@@ -315,15 +330,15 @@ class ReportService:
         )
 
     def approve_draft(self, report_id: int, approved_data: Dict[str, Any]) -> None:
-        review_notes = ""
-        if isinstance(approved_data, dict):
-            review_notes = str(approved_data.pop("__review_notes__", "") or "").strip()
+        review_notes: Optional[str] = None
+        if isinstance(approved_data, dict) and "__review_notes__" in approved_data:
+            review_notes = str(approved_data.pop("__review_notes__") or "").strip()
         updates: Dict[str, Any] = {
             "final_json": json.dumps(approved_data, ensure_ascii=False),
             "status": "approved",
             "approved_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         }
-        if review_notes:
+        if review_notes is not None:  # anche vuote: le note cancellate restavano nel PDF
             updates["review_notes"] = review_notes
         self.db.update_report(report_id, **updates)
         self.db.add_report_version(report_id, updates["final_json"], "Approvazione")
@@ -357,7 +372,7 @@ class ReportService:
         # 2. DOCX/XLSX output (only if template exists + mapping filled for xlsx)
         # Nei documenti il segnaposto interno NON_SPECIFICATO diventa un campo vuoto
         # (prima finiva stampato cosi' nel Word/Excel/PDF); il JSON resta il dato completo.
-        shown = _for_document(data)
+        shown = _shown(data, mod.schema)
         doc_path: Optional[Path] = None
         try:
             if mod.template_type == "docx":
@@ -438,9 +453,11 @@ class ReportService:
         self.db.update_report(report_id, final_json=payload, status="approved")
         return self.db.add_report_version(report_id, payload, note)
 
-    def restore_version(self, report_id: int, version_row: Dict[str, Any]) -> int:
+    def restore_version(self, report_id: int, version_row: Dict[str, Any], *,
+                        note: str = "") -> int:
         data = json.loads(version_row["data_json"])
-        return self.update_approved(report_id, data, f"Ripristino della versione {version_row['version']}")
+        return self.update_approved(report_id, data,
+                                    note or f"Ripristino della versione {version_row['version']}")
 
     def attachments_dir(self, report_id: int) -> Path:
         return self.config.data_root / "attachments" / f"{report_id:05d}"

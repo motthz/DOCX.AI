@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import json
 import logging
-import shutil
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -30,6 +29,18 @@ def export_pdf(*args, **kwargs):  # ReportLab importato solo quando serve (avvio
 
 
 LOG = logging.getLogger(__name__)
+
+
+MAX_EDIT_CHARS = 18000  # oltre, il testo non entra nel contesto del modello locale
+
+
+def _split_long(text: str, limit: int) -> Tuple[str, str]:
+    """(parte da modificare, resto) tagliando a fine riga; il resto inizia con l'a capo."""
+    if len(text) <= limit:
+        return text, ""
+    cut = text.rfind("\n", limit // 2, limit)
+    cut = cut if cut > 0 else limit
+    return text[:cut], text[cut:]
 
 
 @dataclass
@@ -154,9 +165,8 @@ class DocumentModifier:
         # Costruisci la richiesta
         user_lines: List[str] = []
         user_lines.append("=== TESTO ORIGINALE DEL DOCUMENTO ===")
-        # Tronca se troppo lungo
-        from ..llm.prompt_builder import _truncate
-        orig_show = _truncate(orig_text, 18000, "originale")
+        # la parte oltre il limite non passa dall'AI e viene riattaccata com'e': prima spariva
+        orig_show, rest = _split_long(orig_text, MAX_EDIT_CHARS)
         user_lines.append(orig_show)
         user_lines.append("=== RICHIESTE DI MODIFICA ===")
         for i, req in enumerate(requests, 1):
@@ -184,6 +194,9 @@ class DocumentModifier:
         warnings: List[str] = []
         changes: List[str] = []
         modified_text = orig_text
+        if rest:
+            warnings.append("Documento molto lungo: l'AI ha modificato solo la prima parte, il resto e' rimasto "
+                            "uguale.")
         if not result.success or not result.data:
             # Fallback: genera free text
             ft = self.ai.generate_free_text(
@@ -202,7 +215,7 @@ class DocumentModifier:
             raw = ft.text_output or ""
             # Extract: separa il testo modificato dalle modifiche
             parts = raw.split("--- MODIFICHE ---", 1)
-            modified_text = parts[0].strip() or orig_text
+            modified_text = (parts[0].strip() + rest) if parts[0].strip() else orig_text
             if len(parts) > 1:
                 changes.append(parts[1].strip()[:500])
             warnings.append("Formattazione modificata: elaborazione fallback free-text.")
@@ -216,7 +229,8 @@ class DocumentModifier:
                 format_preserved=False,
             )
         data = result.data or {}
-        modified_text = str(data.get("testo_modificato") or orig_text)
+        edited = str(data.get("testo_modificato") or "")
+        modified_text = edited + rest if edited.strip() else orig_text
         modifiche = data.get("modifiche") or []
         for m in modifiche:
             if not isinstance(m, dict):
@@ -283,30 +297,13 @@ class DocumentModifier:
             try:
                 import docx  # type: ignore
                 out_docx = output_dir / f"{base}.docx"
-                shutil.copyfile(orig, out_docx)
-                # Try to replace content paragraphs one-by-one (best effort)
-                try:
-                    d = docx.Document(str(out_docx))
-                    lines = modified.modified_text.splitlines()
-                    # Sostituisci i primi N paragrafi con le linee corrispondenti
-                    for i, p in enumerate(d.paragraphs):
-                        if i < len(lines):
-                            # Preserva gli stili, sostituisci il testo
-                            if p.runs:
-                                first_run = p.runs[0]
-                                for r in p.runs[1:]:
-                                    r.text = ""
-                                first_run.text = lines[i]
-                            else:
-                                p.text = lines[i]
-                    d.save(str(out_docx))
-                    result["docx"] = out_docx
-                except Exception as exc:  # noqa: BLE001
-                    modified.warnings.append(f"Sostituzione paragrafi DOCX fallita: {exc}")
-                    # Salva comunque il file copiato (intatto)
-                    if not out_docx.is_file():
-                        shutil.copyfile(orig, out_docx)
-                        result["docx"] = out_docx
+                from .docx_revision import apply_text
+                d = docx.Document(str(orig))
+                missed = apply_text(d, modified.modified_text)
+                d.save(str(out_docx))
+                result["docx"] = out_docx
+                if missed:
+                    modified.warnings.append("Righe di tabella non aggiornate nel Word: " + "; ".join(missed[:5]))
             except Exception as exc:  # noqa: BLE001
                 LOG.warning("Salvataggio nuova versione DOCX fallito: %s", exc)
 

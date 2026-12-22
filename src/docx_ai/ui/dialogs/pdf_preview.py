@@ -68,11 +68,16 @@ class PdfPreview(Dialog):
         if self.doc is not None and self.page_idx > 0:
             self.page_idx -= 1
             self.render()
+            self._to_top()
 
     def next(self) -> None:
         if self.doc is not None and self.page_idx < len(self.doc) - 1:
             self.page_idx += 1
             self.render()
+            self._to_top()
+
+    def _to_top(self) -> None:
+        self.canvas._parent_canvas.yview_moveto(0)
 
     def set_zoom(self, z: float) -> None:
         self.zoom = max(0.5, min(2.5, z))
@@ -80,7 +85,11 @@ class PdfPreview(Dialog):
 
     def open_external(self) -> None:
         if sys.platform == "win32":
-            os.startfile(str(self.path))  # type: ignore[attr-defined]
+            try:
+                os.startfile(str(self.path))  # type: ignore[attr-defined]
+            except OSError as exc:
+                if self.win is not None:
+                    self.win.toast(t("Impossibile aprire il file: {e}", e=exc), "error")
 
     def print_pdf(self) -> None:
         try:

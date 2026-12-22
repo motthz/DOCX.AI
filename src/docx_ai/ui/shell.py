@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -48,17 +47,6 @@ def sidebar_width(value: Any) -> int:
         return 300
     return 300 if w < SIDEBAR_MIN else min(SIDEBAR_MAX, w)
 
-
-def open_path(path: Path) -> bool:
-    try:
-        p = Path(path)
-        if sys.platform == "win32":
-            os.startfile(str(p))  # type: ignore[attr-defined]
-        else:
-            subprocess.Popen(["xdg-open", str(p)])
-        return True
-    except OSError:
-        return False
 
 
 class MainWindow:
@@ -143,6 +131,16 @@ class MainWindow:
 
     def toast(self, msg: str, kind: str = "info", action=None) -> None:
         self.toasts.show(msg, kind, action=action)
+
+    def open_path(self, path: Any) -> bool:
+        """Apre file o cartella con il programma di Windows; avvisa se non esiste piu' o non c'e'
+        un programma associato (prima il clic non faceva nulla)."""
+        try:
+            os.startfile(str(path))  # type: ignore[attr-defined]
+            return True
+        except OSError as exc:
+            self.toast(t("Impossibile aprire il file: {e}", e=exc.strerror or exc), "error")
+            return False
 
     # ------------------------------------------------------------------ layout
     def _restore_geometry(self) -> None:
@@ -275,6 +273,9 @@ class MainWindow:
                 p.pack_forget()
         pg = self.page(key)
         pg.pack(fill="both", expand=True)
+        # le schede preparate in anticipo sono state messe sotto lo sfondo del contenitore:
+        # senza riportarle in primo piano si apriva una scheda vuota
+        pg.lift()
         if hasattr(pg, "on_show"):
             pg.on_show()
         self.settings.set("ui.last_tab", key)
@@ -426,18 +427,36 @@ class MainWindow:
         return GuideDialog(self.root, self)
 
     def _install_shortcuts(self) -> None:
-        r = self.root
-        r.bind_all("<Control-n>", lambda e: self.sidebar.new_module())
-        r.bind_all("<Control-e>", lambda e: (self.show_page("report"), self.page("report").generate()))
-        r.bind_all("<Control-f>", lambda e: (self.show_page("history"), self.page("history").focus_search()))
-        r.bind_all("<Control-comma>", lambda e: self.show_page("settings"))
-        r.bind_all("<Control-b>", lambda e: self.sidebar.set_collapsed(not self.sidebar.collapsed))
-        r.bind_all("<F5>", lambda e: self.refresh_modules())
-        r.bind_all("<F1>", lambda e: self.show_help())
-        r.bind_all("<Control-Tab>", lambda e: self._cycle(1))
-        r.bind_all("<Control-Shift-Tab>", lambda e: self._cycle(-1))
+        def bind(seq: str, action: Callable[[], Any]) -> None:
+            def run(event: Any) -> Any:
+                return action() if self._shortcuts_allowed(event) else None
+            self.root.bind_all(seq, run)
+            key = seq[1:-1].rsplit("-", 1)
+            if len(key[-1]) == 1 and key[-1].isalpha():  # anche con Bloc Maiusc attivo
+                self.root.bind_all(f"<{key[0]}-{key[-1].upper()}>", run)
+
+        bind("<Control-n>", lambda: self.sidebar.new_module())
+        bind("<Control-e>", lambda: (self.show_page("report"), self.page("report").generate()))
+        bind("<Control-f>", lambda: (self.show_page("history"), self.page("history").focus_search()))
+        bind("<Control-comma>", lambda: self.show_page("settings"))
+        bind("<Control-b>", lambda: self.sidebar.set_collapsed(not self.sidebar.collapsed))
+        bind("<F5>", lambda: self.refresh_modules())
+        bind("<F1>", lambda: self.show_help())
+        bind("<Control-Tab>", lambda: self._cycle(1))
+        bind("<Control-Shift-Tab>", lambda: self._cycle(-1))
         for i, (key, *_r) in enumerate(PAGES, 1):
-            r.bind_all(f"<Control-Key-{i}>", lambda e, k=key: self.show_page(k))
+            bind(f"<Control-Key-{i}>", lambda k=key: self.show_page(k))
+
+    def _shortcuts_allowed(self, event: Any) -> bool:
+        """Le scorciatoie valgono solo nella finestra principale: con un dialogo aperto
+        cambiavano scheda o aprivano altre finestre (inutilizzabili) sotto di esso."""
+        try:
+            if event.widget.winfo_toplevel() is not self.root:
+                return False
+            grab = self.root.grab_current()
+            return grab is None or grab.winfo_toplevel() is self.root
+        except (tk.TclError, AttributeError, KeyError):
+            return False
 
     def _cycle(self, step: int) -> str:
         keys = [k for k, *_ in PAGES]
@@ -605,6 +624,7 @@ class MainWindow:
         threading.Thread(target=work, daemon=True, name="updater").start()
 
     def _notify_update_ready(self, version: str = "") -> None:
+        self.emit("update")
         self.toasts.show(t("Aggiornamento {v} pronto: verrà installato alla chiusura di DOCX.AI.", v=version),
                          "success", action=(t("Riavvia e aggiorna"), self.apply_update), duration_ms=15000)
 

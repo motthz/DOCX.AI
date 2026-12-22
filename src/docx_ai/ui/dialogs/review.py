@@ -21,8 +21,9 @@ import customtkinter as ctk
 from ...llm.grounding import FieldCheck, GroundingChecker, summarize
 from ...llm.quality_scorer import score as quality_score
 from ...module_manager import LoadedModule
+from ...numformat import enum_label, format_number, parse_number
 from ..design import C, col, font
-from ..i18n import t
+from ..i18n import current_language, t
 from ..widgets import Chip, button, label
 from .base import Dialog
 
@@ -36,6 +37,10 @@ AUTOSAVE_S = 20
 
 def _labelize(key: str) -> str:
     return key.replace("_", " ").strip().capitalize()
+
+
+def _decimal() -> str:
+    return "." if current_language() == "en-US" else ","
 
 
 def _missing(v: Any) -> bool:
@@ -71,7 +76,7 @@ class ReviewDialog(Dialog):
         paned.pack(fill="both", expand=True)
 
         # ----------------------------------------------------------- fonti
-        left = ctk.CTkFrame(paned, fg_color=C["surface"], corner_radius=10, border_width=1,
+        left = ctk.CTkFrame(paned, fg_color=C["surface"], bg_color=C["bg"], corner_radius=10, border_width=1,
                             border_color=C["border"])
         label(left, t("Fonti"), kind="h4").pack(anchor="w", padx=14, pady=(12, 0))
         label(left, t("Clicca un campo a destra per evidenziarne il valore qui."), kind="caption",
@@ -91,7 +96,7 @@ class ReviewDialog(Dialog):
         self.src.configure(state="disabled")
 
         # ----------------------------------------------------------- campi
-        right = ctk.CTkFrame(paned, fg_color="transparent")
+        right = ctk.CTkFrame(paned, fg_color=C["bg"], corner_radius=0)
         stats = ctk.CTkFrame(right, fg_color="transparent")
         stats.pack(fill="x", pady=(0, 8))
         self.q_chip = Chip(stats, "", "info")
@@ -100,7 +105,7 @@ class ReviewDialog(Dialog):
         self.miss_chip.pack(side="left", padx=6)
         self.ground_chip = Chip(stats, "", "danger")
         self.ground_chip.pack(side="left")
-        form = ctk.CTkScrollableFrame(right, fg_color="transparent")
+        form = ctk.CTkScrollableFrame(right, fg_color=C["bg"])
         form.pack(fill="both", expand=True)
         required = set(self.schema.get("required", []) or [])
         for key, spec in self.props.items():
@@ -122,8 +127,9 @@ class ReviewDialog(Dialog):
         self.saved_lbl.pack(side="left", padx=20)
         button(self.footer, approve_text or t("Approva e genera il documento"), self._approve, kind="primary",
                icon_name="check").pack(side="right", padx=(8, 20), pady=12)
-        button(self.footer, t("Salva bozza"), lambda: self._autosave(force=True), icon_name="save").pack(
-            side="right", pady=12)
+        if report_id is not None:  # un documento gia' approvato non torna bozza
+            button(self.footer, t("Salva bozza"), lambda: self._autosave(force=True), icon_name="save").pack(
+                side="right", pady=12)
         button(self.footer, t("Chiudi"), self.cancel, kind="ghost").pack(side="right", padx=8, pady=12)
 
         self._refresh()
@@ -163,8 +169,8 @@ class ReviewDialog(Dialog):
             typ = next((x for x in typ if x != "null"), "string")
         if spec.get("enum"):
             vals = self._enum_values(key, spec["enum"])
-            var = ctk.StringVar(value="" if value is None else str(value))
-            w = ctk.CTkComboBox(holder, values=vals, variable=var, state="readonly", height=32,
+            var = ctk.StringVar(value=enum_label(value))
+            w = ctk.CTkComboBox(holder, values=[enum_label(v) for v in vals], variable=var, state="readonly", height=32,
                                 command=lambda v: self._changed())
             w.pack(fill="x")
             self.widgets[key] = ("enum", var)
@@ -174,7 +180,8 @@ class ReviewDialog(Dialog):
             ctk.CTkSwitch(holder, text=t("Sì"), variable=var, command=self._changed).pack(anchor="w")
             self.widgets[key] = ("bool", var)
         elif typ in ("number", "integer"):
-            var = ctk.StringVar(value="" if value in (None, "NON_SPECIFICATO") else str(value))
+            var = ctk.StringVar(value="" if value in (None, "NON_SPECIFICATO")
+                                else format_number(value, decimal=_decimal()))
             e = ctk.CTkEntry(holder, textvariable=var, height=32)
             e.pack(fill="x")
             var.trace_add("write", lambda *a: self._changed())
@@ -229,7 +236,8 @@ class ReviewDialog(Dialog):
         return "\n".join(" ; ".join(f"{k}={v}" for k, v in item.items()) if isinstance(item, dict) else str(item)
                          for item in value)
 
-    def _text_to_array(self, raw: str, spec: Dict[str, Any]) -> list:
+    @staticmethod
+    def _text_to_array(raw: str, spec: Dict[str, Any]) -> list:
         items = (spec.get("items") or {}) if isinstance(spec, dict) else {}
         out: list = []
         for line in (ln.strip() for ln in raw.splitlines()):
@@ -250,22 +258,24 @@ class ReviewDialog(Dialog):
     def _value(self, key: str, strict: bool = False) -> Any:
         kind, w = self.widgets[key]
         spec = self.props.get(key) or {}
-        if kind in ("enum", "string"):
+        if kind == "enum":
+            return {enum_label(v): v for v in spec["enum"]}.get(w.get(), w.get())
+        if kind == "string":
             return w.get()
         if kind == "bool":
             return bool(w.get())
         if kind in ("number", "integer"):
-            raw = w.get().strip().replace(" ", "")
-            if "," in raw:  # formato italiano: 1.234,50
-                raw = raw.replace(".", "").replace(",", ".")
+            raw = w.get().strip()
             if not raw:
                 return None
-            try:
-                return int(float(raw)) if kind == "integer" else float(raw)
-            except ValueError:
+            num = parse_number(raw, decimal=_decimal())
+            if num is None or (kind == "integer" and num != int(num)):
                 if strict:
-                    raise ValueError(t("{field}: numero non valido", field=_labelize(key)))
+                    name = (self.props.get(key) or {}).get("title") or _labelize(key)
+                    raise ValueError(t("{field}: numero non valido", field=name) if num is None else
+                                     t("{field}: serve un numero intero", field=name))
                 return raw
+            return int(num) if num == int(num) else num
         raw = w.get("1.0", "end").rstrip("\n")
         if kind == "array":
             return self._text_to_array(raw, spec)
@@ -274,7 +284,7 @@ class ReviewDialog(Dialog):
                 return json.loads(raw) if raw.strip() else {}
             except ValueError:
                 if strict:
-                    raise ValueError(t("{field}: JSON non valido", field=_labelize(key)))
+                    raise ValueError(t("{field}: JSON non valido", field=spec.get("title") or _labelize(key)))
                 return raw
         return raw
 
@@ -398,6 +408,9 @@ class ReviewDialog(Dialog):
         threading.Thread(target=work, daemon=True, name="improve").start()
 
     def _improved(self, box, before: str, after: str, warnings: Optional[List[str]] = None) -> None:
+        if after.strip() == before.strip() or any("nulla da migliorare" in w for w in warnings or []):
+            self.win.toast(t("L'AI non ha trovato nulla da migliorare."), "info")
+            return
         try:
             box.delete("1.0", "end")
             box.insert("1.0", after)
@@ -482,5 +495,10 @@ class ReviewDialog(Dialog):
         self.close()
 
     def cancel(self) -> None:
+        if self.report_id is None and self._dirty:
+            from tkinter import messagebox
+            if not messagebox.askyesno(t("Modifiche non salvate"),
+                                       t("Chiudere senza salvare le modifiche al documento?"), parent=self):
+                return
         self._autosave()
         super().cancel()

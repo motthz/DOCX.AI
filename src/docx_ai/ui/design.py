@@ -195,3 +195,37 @@ def user_scale() -> float:
 
 def init_ctk() -> None:
     ctk.set_default_color_theme("blue")
+    # I controlli senza colori espliciti (menu a tendina, interruttori, selettori) usavano
+    # l'azzurro e i grigi predefiniti di CustomTkinter: testo bianco su grigio poco
+    # leggibile (contrasto 2,7:1) e un blu diverso da quello dell'app.
+    for cls, values in _CTK_THEME.items():
+        ctk.ThemeManager.theme.setdefault(cls, {}).update({k: list(v) for k, v in values.items()})
+
+
+_CTK_THEME: Dict[str, Dict[str, Color]] = {
+    "CTkEntry": {"fg_color": C["surface"], "border_color": ("#cbd5e1", "#334155"), "text_color": C["text"],
+                 "placeholder_text_color": C["text_faint"]},
+    "CTkTextbox": {"fg_color": C["surface"], "border_color": ("#cbd5e1", "#334155"), "text_color": C["text"]},
+    "CTkOptionMenu": {"fg_color": C["primary_soft"], "button_color": C["primary_soft"],
+                      "button_hover_color": C["selection"], "text_color": C["text"],
+                      "text_color_disabled": C["text_faint"]},
+    "CTkComboBox": {"fg_color": C["surface"], "border_color": ("#cbd5e1", "#334155"),
+                    "button_color": ("#cbd5e1", "#334155"), "button_hover_color": ("#94a3b8", "#475569"),
+                    "text_color": C["text"], "text_color_disabled": C["text_faint"]},
+    "CTkSegmentedButton": {"fg_color": ("#dde4ee", "#1e2a40"), "selected_color": ("#b8cfff", "#2563eb"),
+                           "selected_hover_color": ("#a5c1ff", "#1d4ed8"), "text_color": C["text"],
+                           "text_color_disabled": C["text_faint"], "unselected_color": ("#dde4ee", "#1e2a40"),
+                           "unselected_hover_color": ("#cbd5e1", "#2b3a55")},
+    "CTkSwitch": {"progress_color": C["primary"], "fg_color": ("#94a3b8", "#475569"),
+                  "button_color": ("#475569", "#e8edf5"), "button_hover_color": ("#334155", "#ffffff"),
+                  "text_color": C["text"]},
+    "CTkSlider": {"progress_color": C["primary"], "button_color": C["primary"],
+                  "button_hover_color": C["primary_hover"], "fg_color": ("#cbd5e1", "#334155")},
+    "CTkCheckBox": {"fg_color": C["primary"], "hover_color": C["primary_hover"],
+                    "border_color": ("#94a3b8", "#475569"), "text_color": C["text"]},
+    "CTkRadioButton": {"fg_color": C["primary"], "hover_color": C["primary_hover"],
+                       "border_color": ("#94a3b8", "#475569"), "text_color": C["text"]},
+    "CTkProgressBar": {"progress_color": C["primary"], "fg_color": ("#cbd5e1", "#334155")},
+    "CTkScrollbar": {"button_color": ("#b6c2d2", "#3b4a63"), "button_hover_color": ("#94a3b8", "#56678a")},
+    "DropdownMenu": {"fg_color": C["surface"], "hover_color": C["selection"], "text_color": C["text"]},
+}

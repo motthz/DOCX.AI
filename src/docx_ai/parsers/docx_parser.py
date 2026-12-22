@@ -24,6 +24,8 @@ from docx.document import Document as DocxDocument
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
+from ..numformat import format_number
+
 
 # Nome campo: lettere (anche accentate, es. {{città}}), cifre, "_" e "."; non inizia con una cifra.
 _PLACEHOLDER_RE = re.compile(r"\{\{\s*([^\W\d][\w\.]*)\s*\}\}")
@@ -211,7 +213,7 @@ def apply_placeholders(doc: DocxDocument, values: Dict[str, Any]) -> None:
                 f"- {k}: {_to_display_line(v)}" for k, v in value.items()
             )
         else:
-            flat[key] = "" if value is None else str(value)
+            flat[key] = _to_display_line(value)
 
     import time as _time
     _t0 = _time.perf_counter()
@@ -231,7 +233,7 @@ def apply_placeholders(doc: DocxDocument, values: Dict[str, Any]) -> None:
 def display_row(row: Dict[str, Any]) -> str:
     """Riga di un elenco di oggetti nel documento: "Preparare il piano (responsabile:
     Paolo Verdi, scadenza: 20/10/2026)" invece di "attivita=... ; responsabile=..."."""
-    items = [(str(k), str(v).strip()) for k, v in row.items() if v is not None and str(v).strip()]
+    items = [(str(k), format_number(v).strip()) for k, v in row.items() if v is not None and str(v).strip()]
     if not items:
         return ""
     first = items[0][1]
@@ -242,4 +244,4 @@ def display_row(row: Dict[str, Any]) -> str:
 def _to_display_line(value: Any) -> str:
     if isinstance(value, dict):
         return display_row(value)
-    return "" if value is None else str(value)
+    return "" if value is None else format_number(value)  # 1234,5 e non 1234.5

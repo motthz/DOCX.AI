@@ -15,6 +15,10 @@ try:
     from tkinter import ttk
 except Exception:  # noqa: BLE001
     ttk = None  # type: ignore
+from tkinter import messagebox
+
+from .i18n import t
+from .theme import COLORS, apply_theme, center_window, dialog_keys
 
 
 class MappingEditorDialog:
@@ -30,12 +34,25 @@ class MappingEditorDialog:
         self._schema = schema or {}
         self.top = tk.Toplevel(master)
         self.top.title(title)
-        self.top.geometry("1020x620")
+        apply_theme(self.top)
+        self.top.configure(bg=COLORS["white"])
+        center_window(self.top, 1080, 640)
+        self.top.minsize(860, 460)
         self.top.transient(master)
-        self.top.grab_set()
         self._build()
+        self._initial = self._rows()
+        dialog_keys(self.top, self._on_cancel)
+        self.top.wait_visibility()
+        self.top.grab_set()
 
     def _build(self) -> None:
+        # i pulsanti per primi: impacchettati dopo i due riquadri restavano schiacciati tra loro
+        bb = ttk.Frame(self.top)
+        bb.pack(side="bottom", fill="x", padx=10, pady=8)
+        ttk.Button(bb, text="Agg. da schema", command=self._auto_from_schema).pack(side="left", padx=4)
+        ttk.Button(bb, text="Elimina selez.", command=self._delete_selected).pack(side="left", padx=4)
+        ttk.Button(bb, text="Annulla", command=self._on_cancel).pack(side="right", padx=4)
+        ttk.Button(bb, text="Salva", style="Accent.TButton", command=self._on_save).pack(side="right", padx=4)
         # Left: mapping treeview
         pad = {"padx": 10, "pady": 6}
         left = ttk.LabelFrame(self.top, text="Mappatura campi → celle")
@@ -45,7 +62,7 @@ class MappingEditorDialog:
         for c, label, w in (("field", "Campo", 140), ("type", "Tipo", 90),
                             ("sheet", "Foglio", 120), ("cell", "Cella", 90),
                             ("sep", "Sep.", 80)):
-            tv.heading(c, text=label)
+            tv.heading(c, text=label, anchor="w")
             tv.column(c, width=w, anchor="w")
         vsb = ttk.Scrollbar(left, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=vsb.set)
@@ -54,7 +71,8 @@ class MappingEditorDialog:
         self._tv = tv
 
         # Right: XLSX preview
-        right = ttk.LabelFrame(self.top, text=f"Template XLSX: {self.template_path.name} — doppio click cella per assegnare")
+        right = ttk.LabelFrame(self.top, text=t("Template: {f}",
+                                                    f=self.template_path.name))
         right.pack(side="right", fill="both", expand=True, **pad)
         top_row = ttk.Frame(right)
         top_row.pack(fill="x", padx=8, pady=(6, 4))
@@ -62,26 +80,23 @@ class MappingEditorDialog:
         self._sheet_var = tk.StringVar()
         self._sheet_cb = ttk.Combobox(top_row, textvariable=self._sheet_var, state="readonly", width=30)
         self._sheet_cb.pack(side="left", padx=6)
+        ttk.Label(right, text="Scegli un campo a sinistra, poi doppio clic sulla sua cella qui sotto.",
+                  style="Small.TLabel").pack(anchor="w", padx=8, pady=(0, 6))
         self._sheet_cb.bind("<<ComboboxSelected>>", self._reload_sheet)
-        tv2 = ttk.Treeview(right, show="headings", height=22)
-        sb = ttk.Scrollbar(right, orient="vertical", command=tv2.yview)
-        hsb = ttk.Scrollbar(right, orient="horizontal", command=tv2.xview)
+        grid = ttk.Frame(right)
+        grid.pack(fill="both", expand=True)
+        tv2 = ttk.Treeview(grid, show="headings", height=22)
+        sb = ttk.Scrollbar(grid, orient="vertical", command=tv2.yview)
+        hsb = ttk.Scrollbar(grid, orient="horizontal", command=tv2.xview)
         tv2.configure(yscrollcommand=sb.set, xscrollcommand=hsb.set)
         self._preview_tv = tv2
         self._preview_tv.bind("<Double-1>", self._on_cell_dblclick)
         tv2.grid(row=1, column=0, sticky="nsew", padx=(8, 0), pady=(0, 8))
         sb.grid(row=1, column=1, sticky="ns", pady=(0, 8))
         hsb.grid(row=2, column=0, columnspan=2, sticky="ew", padx=(8, 0))
-        right.rowconfigure(1, weight=1)
-        right.columnconfigure(0, weight=1)
+        grid.rowconfigure(1, weight=1)
+        grid.columnconfigure(0, weight=1)
 
-        # Buttons bottom
-        bb = ttk.Frame(self.top)
-        bb.pack(side="bottom", fill="x", padx=10, pady=8)
-        ttk.Button(bb, text="Agg. da schema", command=self._auto_from_schema).pack(side="left", padx=4)
-        ttk.Button(bb, text="Elimina selez.", command=self._delete_selected).pack(side="left", padx=4)
-        ttk.Button(bb, text="Annulla", command=self._on_cancel).pack(side="right", padx=4)
-        ttk.Button(bb, text="Salva", style="Accent.TButton", command=self._on_save).pack(side="right", padx=4)
         self._load_mapping_rows()
         self._load_workbook()
 
@@ -114,8 +129,9 @@ class MappingEditorDialog:
         try:
             from ..parsers.xlsx_parser import load_workbook_safe
             wb = load_workbook_safe(self.template_path)
-        except Exception:  # noqa: BLE001
+        except Exception as exc:  # noqa: BLE001
             self._wb = None
+            messagebox.showerror("Errore", t("Impossibile aprire il template Excel: {e}", e=exc), parent=self.top)
             return
         self._wb = wb
         sheets = list(wb.sheetnames)
@@ -144,8 +160,9 @@ class MappingEditorDialog:
         from openpyxl.utils import get_column_letter
         for i, c in enumerate(cols_list, 1):
             letter = get_column_letter(i)
-            self._preview_tv.heading(c, text=letter)
-            self._preview_tv.column(c, width=90, anchor="w", stretch=False)
+            self._preview_tv.heading(c, text=letter, anchor="w")
+            longest = max((len(str(ws.cell(row=r, column=i).value or "")) for r in range(1, max_row + 1)), default=0)
+            self._preview_tv.column(c, width=max(80, min(260, 24 + longest * 8)), anchor="w", stretch=False)
         for r_idx in range(1, max_row + 1):
             values = []
             for c_idx in range(1, max_col + 1):
@@ -157,7 +174,7 @@ class MappingEditorDialog:
     def _on_cell_dblclick(self, evt=None) -> None:
         sel = self._tv.selection()
         if not sel:
-            tk.messagebox.showinfo("Seleziona mapping",
+            messagebox.showinfo("Seleziona mapping",
                                    "Selezionare una riga nella mappatura a sinistra,\n"
                                    "poi doppio click sulla cella corrispondente qui a destra.",
                                    parent=self.top)
@@ -197,12 +214,24 @@ class MappingEditorDialog:
             mapping[str(field)] = entry
         return mapping
 
+    def _rows(self) -> list:
+        return [tuple(self._tv.item(iid, "values")) for iid in self._tv.get_children("")]
+
     def _on_save(self) -> None:
+        empty = [str(v[0]) for v in self._rows() if not str(v[3]).strip()]
+        if empty and not messagebox.askyesno(
+                "Campi senza cella",
+                t("Questi campi non hanno una cella e non verranno scritti nel file Excel:\n\n{f}\n\nSalvare comunque?",
+                  f=", ".join(empty[:15])), parent=self.top):
+            return
         self.new_mapping = self._collect_mapping()
         self.result = True
         self.top.destroy()
 
     def _on_cancel(self) -> None:
+        if self._rows() != self._initial and not messagebox.askyesno(
+                "Modifiche non salvate", "Chiudere senza salvare le modifiche alla mappatura?", parent=self.top):
+            return
         self.result = False
         self.new_mapping = {}
         self.top.destroy()

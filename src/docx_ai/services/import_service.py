@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import csv
 import difflib
+import io
 import json
 import re
 import unicodedata
@@ -22,6 +23,7 @@ from typing import Any, Dict, List, Optional
 
 from ..db import Database
 from ..module_manager import LoadedModule
+from ..numformat import parse_number
 
 TRUE_WORDS = {"si", "sì", "s", "x", "true", "vero", "1", "yes", "y", "ok"}
 FALSE_WORDS = {"no", "n", "false", "falso", "0", ""}
@@ -63,11 +65,20 @@ def read_table(path: Path) -> Table:
         except csv.Error:
             dialect = csv.excel
             dialect.delimiter = ";" if text.count(";") > text.count(",") else ","
-        values = [row for row in csv.reader(text.splitlines(), dialect)]
+        values = [row for row in csv.reader(io.StringIO(text, newline=""), dialect)]
     values = [v for v in values if any(c not in (None, "") for c in v)]
     if not values:
         return Table([])
-    headers = [str(h or f"colonna_{i + 1}").strip() for i, h in enumerate(values[0])]
+    headers: List[str] = []
+    for i, h in enumerate(values[0]):
+        # due colonne con lo stesso titolo ("Note", "Note"): la seconda diventa "Note (2)",
+        # altrimenti si poteva leggere solo l'ultima
+        base = name = str(h if h not in (None, "") else f"colonna_{i + 1}").strip()
+        n = 2
+        while name in headers:
+            name = f"{base} ({n})"
+            n += 1
+        headers.append(name)
     return Table(headers, values[1:])
 
 
@@ -125,11 +136,10 @@ def _convert(value: Any, spec: Dict[str, Any]) -> Any:
     if t == "boolean":
         return str(value).strip().lower() in TRUE_WORDS
     if t in ("number", "integer"):
-        try:
-            n = float(str(value).replace(",", "."))
-            return int(n) if t == "integer" else n
-        except ValueError:
+        n = parse_number(value)  # anche "1.234,50" e "€ 680"
+        if n is None or (t == "integer" and n != int(n)):
             return None
+        return int(n) if t == "integer" else n
     if t == "array":
         if isinstance(value, str):
             return [v.strip() for v in re.split(r"[;\n]", value) if v.strip()]

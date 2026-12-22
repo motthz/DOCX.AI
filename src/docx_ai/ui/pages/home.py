@@ -7,10 +7,11 @@ from typing import Any
 
 import customtkinter as ctk
 
+from ...numformat import format_when
 from ..design import C, GAP, font
 from ..i18n import t
 from ..icons import icon
-from ..widgets import Card, EmptyState, StatCard, autowrap, button, label, scrollable
+from ..widgets import Card, EmptyState, StatCard, autowrap, button, elide, label, scrollable
 
 
 def _greeting() -> str:
@@ -115,14 +116,14 @@ class HomePage(ctk.CTkFrame):
             row.pack(fill="x", pady=3)
             ctk.CTkLabel(row, text="", image=icon("file-text", 16)).pack(side="left", padx=(0, 8))
             desc = (r.get("input_description") or "").strip().replace("\n", " ")
+            # il pulsante per primo: con descrizioni lunghe finiva fuori dalla scheda
+            button(row, t("Riprendi"), lambda rid=r["id"]: self.win.page("report").resume_draft(rid),
+                   kind="secondary", height=28).pack(side="right", padx=(8, 0))
             box = ctk.CTkFrame(row, fg_color="transparent")
             box.pack(side="left", fill="x", expand=True)
-            label(box, (desc[:70] + "…") if len(desc) > 70 else desc or t("(senza descrizione)"),
-                  kind="body").pack(fill="x")
-            label(box, f"{r.get('module')} · {(r.get('created_at') or '')[:16].replace('T', ' ')}",
-                  kind="caption", muted=True).pack(fill="x")
-            button(row, t("Riprendi"), lambda rid=r["id"]: self.win.page("report").resume_draft(rid),
-                   kind="secondary", height=28).pack(side="right")
+            elide(label(box, "", kind="body", width=10), desc[:200] or t("(senza descrizione)")).pack(fill="x")
+            elide(label(box, "", kind="caption", muted=True, width=10),
+                  f"{r.get('module')} · {format_when(r.get('created_at'))}").pack(fill="x")
 
     def _render_ai(self) -> None:
         body = self.ai_card.body

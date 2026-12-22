@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 import tkinter as tk
-from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from tkinter import font as tkfont
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import customtkinter as ctk
 
@@ -248,13 +250,16 @@ class Stepper(ctk.CTkFrame):
         kw.setdefault("fg_color", "transparent")
         super().__init__(parent, **kw)
         self._items: List[Tuple[ctk.CTkLabel, ctk.CTkLabel]] = []
+        # le fasi non si tagliano: con poco spazio si accorciano solo i trattini tra l'una e l'altra
         for i, name in enumerate(steps):
             if i:
-                ctk.CTkFrame(self, height=2, width=24, fg_color=C["border"]).pack(side="left", padx=4)
+                ctk.CTkFrame(self, height=2, width=24, fg_color=C["border"]).grid(
+                    row=0, column=i * 3 - 1, sticky="ew", padx=3)
+                self.columnconfigure(i * 3 - 1, weight=1)
             ic = ctk.CTkLabel(self, text="", image=icon("circle-dot", 16), width=18)
-            ic.pack(side="left")
-            lb = ctk.CTkLabel(self, text=name, font=font("small_b"), text_color=C["text_faint"])
-            lb.pack(side="left", padx=(4, 0))
+            ic.grid(row=0, column=i * 3)
+            lb = ctk.CTkLabel(self, text=name, font=font("small_b"), text_color=C["text_faint"], width=0)
+            lb.grid(row=0, column=i * 3 + 1, padx=(2, 0))
             self._items.append((ic, lb))
 
     def set(self, index: int, state: str) -> None:
@@ -278,11 +283,21 @@ class Toasts:
     def __init__(self, root: tk.Misc):
         self.root = root
         self._stack: List[ctk.CTkToplevel] = []
+        self._watching = False
 
     def show(self, message: str, kind: str = "info", *_legacy, action: Optional[Tuple[str, Callable]] = None,
              duration_ms: int = 4200) -> None:
+        # con una finestra modale aperta i clic arrivano solo a lei e alle finestre figlie:
+        # la notifica nasce da quella, altrimenti il suo pulsante ("Annulla") non rispondeva
+        owner = self.root
         try:
-            top = ctk.CTkToplevel(self.root)
+            grab = self.root.grab_current()
+            if grab is not None:
+                owner = grab.winfo_toplevel()
+        except (tk.TclError, KeyError):
+            pass
+        try:
+            top = ctk.CTkToplevel(owner)
         except tk.TclError:
             return
         top.overrideredirect(True)
@@ -306,9 +321,23 @@ class Toasts:
                           fg_color=C["primary_soft"], text_color=C["link"], hover_color=C["selection"]
                           ).pack(side="left", padx=(0, 10))
             duration_ms = max(duration_ms, 7000)
+        if owner is not self.root:
+            ends = time.monotonic() + duration_ms / 1000
+
+            def _orphan(e) -> None:
+                # chiusa la finestra insieme alla notifica: il messaggio resta sulla principale
+                if e.widget is top and top in self._stack:
+                    self._stack.remove(top)
+                    left = int((ends - time.monotonic()) * 1000)
+                    if left > 500:
+                        self.root.after(10, lambda: self.show(message, kind, duration_ms=left))
+            top.bind("<Destroy>", _orphan, add="+")
         top.bind("<Button-1>", lambda e: self._close(top))
         self._stack.append(top)
         self._layout()
+        if not self._watching:
+            self._watching = True
+            self.root.after(250, self._watch)
         self._fade(top, 0.0, 0.97, 0.12)
         top.after(duration_ms, lambda: self._fade(top, 0.97, 0.0, -0.12, then=lambda: self._close(top)))
 
@@ -334,14 +363,34 @@ class Toasts:
             pass
         self._layout()
 
+    def _watch(self) -> None:
+        """Finestre che si aprono, si chiudono o si spostano: le notifiche le seguono."""
+        self._watching = bool(self._stack)
+        if self._watching:
+            self._layout()
+            self.root.after(250, self._watch)
+
+    def _anchor(self) -> Tuple[tk.Misc, int]:
+        """(finestra a cui agganciarsi, spazio da lasciare libero in basso): con una finestra di
+        dialogo aperta sopra i suoi pulsanti, che altrimenti restavano coperti."""
+        try:
+            grab = self.root.grab_current()
+            if grab is not None:
+                win = grab.winfo_toplevel()
+                if win is not self.root and win.winfo_viewable() and not win.overrideredirect():
+                    return win, 72
+        except (tk.TclError, KeyError, AttributeError):
+            pass
+        return self.root, 92  # sopra la barra dei pulsanti dello Storico
+
     def _layout(self) -> None:
         try:
             self.root.update_idletasks()
-            rx = self.root.winfo_rootx() + self.root.winfo_width()
-            ry = self.root.winfo_rooty() + self.root.winfo_height()
+            win, bottom = self._anchor()
+            rx = win.winfo_rootx() + win.winfo_width()
+            y = win.winfo_rooty() + win.winfo_height() - bottom
         except tk.TclError:
             return
-        y = ry - 48
         for top in reversed(self._stack):
             try:
                 top.update_idletasks()
@@ -352,9 +401,70 @@ class Toasts:
                 pass
 
 
+def elide(lbl: ctk.CTkLabel, text: str) -> ctk.CTkLabel:
+    """Testo su una riga accorciato con "…" alla larghezza reale (senza, veniva tagliato a meta' lettera)."""
+    lbl.configure(text="")
+
+    def apply(_e: Any = None) -> None:
+        inner = getattr(lbl, "_label", lbl)
+        f = tkfont.Font(font=inner.cget("font"))
+        room = lbl.winfo_width() - 8
+        shown = text
+        if room > 20 and f.measure(text) > room:
+            lo, hi = 0, len(text)
+            while lo < hi:
+                mid = (lo + hi + 1) // 2
+                lo, hi = (mid, hi) if f.measure(text[:mid].rstrip() + "…") <= room else (lo, mid - 1)
+            shown = text[:lo].rstrip() + "…"
+        if inner.cget("text") != shown:
+            inner.configure(text=shown)
+    lbl.bind("<Configure>", apply, add="+")
+    return lbl
+
+
 def scrollable(parent, **kw) -> ctk.CTkScrollableFrame:
     kw.setdefault("fg_color", "transparent")
     return ctk.CTkScrollableFrame(parent, **kw)
+
+
+class FitScroll(ctk.CTkScrollableFrame):
+    """Riquadro che riempie lo spazio disponibile e scorre (con barra) solo quando il
+    contenuto non ci sta: finestra bassa, testo ingrandito."""
+
+    def __init__(self, parent, **kw):
+        kw.setdefault("fg_color", "transparent")
+        super().__init__(parent, **kw)
+        self._fit_job: Optional[str] = None
+        self._bar_shown = True
+        self._parent_canvas.bind("<Configure>", lambda e: self.fit(), add="+")
+        self.bind("<Configure>", lambda e: self.fit(), add="+")
+
+    def fit(self) -> None:
+        """Da richiamare quando il contenuto cambia altezza."""
+        if self._fit_job is None:
+            self._fit_job = self.after(30, self._fit)
+
+    def show_end(self) -> None:
+        if self._bar_shown:
+            self._parent_canvas.yview_moveto(1)
+
+    def _fit(self) -> None:
+        self._fit_job = None
+        try:
+            view = self._parent_canvas.winfo_height()
+            need = self.winfo_reqheight()
+            if view <= 1:
+                return
+            self._parent_canvas.itemconfigure(self._create_window_id, height=max(view, need))
+            show = need > view
+            if show != self._bar_shown:
+                self._bar_shown = show
+                (self._scrollbar.grid if show else self._scrollbar.grid_remove)()
+                if not show:
+                    self._parent_canvas.yview_moveto(0)
+            self._parent_canvas.configure(scrollregion=(0, 0, 0, max(view, need)))
+        except tk.TclError:
+            pass
 
 
 def separator(parent) -> ctk.CTkFrame:
@@ -371,4 +481,4 @@ def section(parent, heading: str, sub: str = "") -> ctk.CTkFrame:
 
 
 __all__ = ["button", "Card", "title", "label", "Chip", "StatCard", "EmptyState", "TabBar", "Stepper",
-           "Toasts", "scrollable", "separator", "section", "t", "GAP", "PAD"]
+           "Toasts", "scrollable", "FitScroll", "separator", "section", "t", "GAP", "PAD"]

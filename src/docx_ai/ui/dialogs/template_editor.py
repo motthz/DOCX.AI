@@ -17,7 +17,6 @@ from __future__ import annotations
 import copy
 import io
 import logging
-import os
 import shutil
 import tempfile
 import threading
@@ -144,6 +143,10 @@ class _VisualEditor(Dialog):
         self.selected: Optional[str] = None
         self.armed: Optional[Dict[str, Any]] = None
         self._tiles: Dict[str, ctk.CTkFrame] = {}
+        # modifiche nel pannello "Campo selezionato" non ancora confermate
+        self._props_apply: Optional[Any] = None
+        self._props_state: Optional[Any] = None
+        self._props_initial: Any = None
         self.drag = DragController(self)
 
         b = self.body
@@ -163,7 +166,8 @@ class _VisualEditor(Dialog):
         button(self.footer, t("Chiudi"), self.cancel, kind="ghost").pack(side="right", padx=8, pady=12)
         self.status = label(self.footer, "", kind="small", muted=True)
         self.status.pack(side="left", padx=20)
-        self.bind("<Control-z>", lambda e: self.undo())
+        for seq in ("<Control-z>", "<Control-Z>"):
+            self.bind(seq, self._undo_key)
         self.first_time = first_time
 
     # ------------------------------------------------------------ struttura
@@ -280,7 +284,30 @@ class _VisualEditor(Dialog):
         self.status.configure(text=msg)
 
     # ------------------------------------------------------------ pannello proprieta'
+    def props_pending(self) -> bool:
+        if self._props_apply is None or self._props_state is None:
+            return False
+        try:
+            return bool(self._props_state() != self._props_initial)
+        except tk.TclError:
+            return False
+
+    def flush_props(self) -> bool:
+        """Conferma da sola le modifiche scritte nel pannello del campo: salvando, scegliendo un
+        altro campo o trascinando senza premere "Applica modifiche" andavano perse in silenzio.
+        False se non sono valide (l'avviso e' gia' mostrato)."""
+        if not self.props_pending():
+            return True
+        apply = self._props_apply
+        self._props_apply = None
+        if apply(quiet=True):
+            return True
+        self._props_apply = apply
+        return False
+
     def select(self, key: Optional[str]) -> None:
+        if key != self.selected and not self.flush_props():
+            return
         self.selected = key if key in self.schema.get("properties", {}) else None
         self.render_fields()
         self.render_props()
@@ -292,6 +319,7 @@ class _VisualEditor(Dialog):
     def render_props(self) -> None:
         for w in self.props.winfo_children():
             w.destroy()
+        self._props_apply = None
         p = self.props
         key = self.selected
         if key is None:
@@ -358,18 +386,23 @@ class _VisualEditor(Dialog):
         label(p, self.where_text(key), kind="caption", muted=True, wraplength=260).pack(
             anchor="w", padx=12, pady=(0, 10))
 
-        def apply() -> None:
+        def state() -> tuple:
+            return (name.get(), kind_menu.get(), desc.get("1.0", "end"), auto_menu.get(), fixed.get(),
+                    opts.get("1.0", "end"), req.get())
+
+        def apply(quiet: bool = False) -> bool:
             new_kind = names.get(kind_menu.get(), kind)
             options = [o.strip() for o in opts.get("1.0", "end").splitlines() if o.strip()]
             if new_kind == "choice" and not options:
                 self.win.toast(t("Scrivi almeno un'opzione, una per riga."), "warning")
-                return
+                return False
             new = tt.change_kind(spec, new_kind, options if new_kind == "choice" else None)
             try:
                 new = tt.with_auto(new, key, auto_names.get(auto_menu.get(), ""), fixed.get().strip())
             except ValueError:
                 self.win.toast(t("Il valore fisso non è adatto a questo tipo di campo."), "warning")
-                return
+                return False
+            self._props_apply = None
             self.snapshot()
             title = name.get().strip()
             if title and title != tt.title_of(key, None):
@@ -387,8 +420,11 @@ class _VisualEditor(Dialog):
                 required.append(key)
             self.schema["required"] = required
             self.changed()
-            self.win.toast(t("Campo aggiornato."), "success")
+            if not quiet:
+                self.win.toast(t("Campo aggiornato."), "success")
+            return True
 
+        self._props_initial, self._props_state, self._props_apply = state(), state, apply
         button(p, t("Applica modifiche"), apply, kind="primary", icon_name="check").pack(
             fill="x", padx=12, pady=(4, 6))
         if self.placements().get(key):
@@ -459,7 +495,7 @@ class _VisualEditor(Dialog):
         if self.armed is not None:
             self.disarm()
             return
-        if self.dirty and not messagebox.askyesno(t("Modifiche non salvate"),
+        if (self.dirty or self.props_pending()) and not messagebox.askyesno(t("Modifiche non salvate"),
                                                   t("Chiudere senza salvare le modifiche al modulo?"), parent=self):
             return
         super().cancel()
@@ -539,6 +575,7 @@ class _VisualEditor(Dialog):
         pass
 
     def snapshot(self) -> None:
+        self.flush_props()
         self.undo_stack.append((copy.deepcopy(self.schema), self.doc_state()))
         del self.undo_stack[:-30]
         self.undo_btn.configure(state="normal")
@@ -549,9 +586,16 @@ class _VisualEditor(Dialog):
         if not self.undo_stack:
             self.undo_btn.configure(state="disabled")
 
+    def _undo_key(self, event: Any) -> None:
+        # mentre si scrive nome o descrizione Ctrl+Z non deve annullare il documento
+        if isinstance(event.widget, (tk.Entry, tk.Text)) and event.widget is not getattr(self, "text", None):
+            return
+        self.undo()
+
     def undo(self) -> None:
         if not self.undo_stack:
             return
+        self._props_apply = None
         schema, state = self.undo_stack.pop()
         self.schema = schema
         self.restore_doc_state(state)
@@ -718,9 +762,12 @@ class TemplateEditor(_VisualEditor):
         if rows:
             import json
             try:
-                return json.loads(rows[0].get("final_json") or rows[0].get("draft_json") or "{}")
+                data = json.loads(rows[0].get("final_json") or rows[0].get("draft_json") or "{}")
             except ValueError:
-                pass
+                data = None
+            if isinstance(data, dict) and data:
+                from ...services.report_service import _shown
+                return _shown(data, self.mod.schema)  # come nel documento esportato
         return {k: f"«{tt.title_of(k, s)}»" for k, s in self.schema.get("properties", {}).items()}
 
     def render_canvas(self) -> None:
@@ -1004,18 +1051,23 @@ class TemplateEditor(_VisualEditor):
 
     # ------------------------------------------------------------ salvataggio
     def save(self) -> None:
+        if not self.flush_props():
+            return
         if not self.dirty:
             self.close()
             return
         backup_dir = self.mod.folder_path / "_versions"
-        backup_dir.mkdir(exist_ok=True)
-        shutil.copy2(self.path, backup_dir / f"template_{time.strftime('%Y%m%d_%H%M%S')}{self.path.suffix}")
         try:
+            backup_dir.mkdir(exist_ok=True)
+            shutil.copy2(self.path, backup_dir / f"template_{time.strftime('%Y%m%d_%H%M%S')}{self.path.suffix}")
             self.doc.save(str(self.path))
         except PermissionError:
             messagebox.showerror(t("Salvataggio non riuscito"),
                                  t("Il file del template è aperto in un altro programma (es. Word). Chiudilo e "
                                    "riprova."), parent=self)
+            return
+        except OSError as exc:
+            messagebox.showerror(t("Salvataggio non riuscito"), str(exc), parent=self)
             return
         schema = self._clean_schema()
         if schema != (self.mod.schema or {}):
@@ -1028,7 +1080,8 @@ class TemplateEditor(_VisualEditor):
         """Apre in Word una COPIA del template con le modifiche correnti (solo da consultare)."""
         tmp = Path(tempfile.mkdtemp(prefix="mai_tpl_")) / self.path.name
         self.doc.save(str(tmp))
-        os.startfile(str(tmp))  # type: ignore[attr-defined]
+        if not self.win.open_path(tmp):
+            return
         self.win.toast(t("Aperta una copia di consultazione: le modifiche fatte in Word non vengono salvate nel "
                          "modulo."), "info")
 
@@ -1171,7 +1224,9 @@ class PageTemplateEditor(TemplateEditor):
             scale = max(0.6, min(2.5, (width - 2 * PageTemplateEditor.GAP - 8) / pw))
             pages = []
             for i in range(len(doc)):
-                img = doc[i].render(scale=scale).to_pil().convert("RGB")
+                page = doc[i]
+                dl.hide_markers(page)
+                img = page.render(scale=scale).to_pil().convert("RGB")
                 pages.append(img)
         finally:
             doc.close()
@@ -1916,6 +1971,8 @@ class SheetEditor(_VisualEditor):
 
     # ------------------------------------------------------------ salvataggio
     def save(self) -> None:
+        if not self.flush_props():
+            return
         if not self.dirty:
             self.close()
             return
@@ -1928,7 +1985,11 @@ class SheetEditor(_VisualEditor):
                 elif tt.kind_of(props[k]) != "list" and v.get("type") == "joined_cell":
                     v["type"] = "cell"
                     v.pop("separator", None)
-        self.win.mm.bump_version(self.mod.slug, new_schema=self._clean_schema(), new_mapping=mapping)
+        try:
+            self.win.mm.bump_version(self.mod.slug, new_schema=self._clean_schema(), new_mapping=mapping)
+        except OSError as exc:
+            messagebox.showerror(t("Salvataggio non riuscito"), str(exc), parent=self)
+            return
         self.win.refresh_modules(quiet=True)
         self.win.toast(t("Modulo salvato."), "success")
         self.close()

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import threading
 import time
 import tkinter as tk
@@ -13,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import customtkinter as ctk
 
+from ...numformat import format_when
 from ..design import C, col
 from ..i18n import t
 from ..widgets import Card, EmptyState, button, label
@@ -49,9 +49,9 @@ class HistoryPage(ctk.CTkFrame):
         self.module = ctk.CTkOptionMenu(f, values=[t("Tutti i moduli")], height=30,
                                         command=lambda v: (self._fill_fields(), self.reload()))
         self.module.grid(row=1, column=0, sticky="ew", pady=(8, 0), padx=(0, 8))
-        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=t("Dal (gg/mm/aaaa)"), width=130)
+        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=t("Dal gg/mm/aaaa"), width=130)
         self.date_from.grid(row=1, column=1, sticky="ew", pady=(8, 0), padx=(0, 8))
-        self.date_to = ctk.CTkEntry(f, height=30, placeholder_text=t("Al (gg/mm/aaaa)"), width=130)
+        self.date_to = ctk.CTkEntry(f, height=30, placeholder_text=t("Al gg/mm/aaaa"), width=130)
         self.date_to.grid(row=1, column=2, sticky="ew", pady=(8, 0), padx=(0, 8))
         # filtro generico su un campo del modulo (es. "cliente", "tecnico", "importo"...)
         self.field_menu = ctk.CTkOptionMenu(f, values=[t("Qualsiasi campo")], height=30, width=170,
@@ -65,16 +65,20 @@ class HistoryPage(ctk.CTkFrame):
         for e in (self.query, self.date_from, self.date_to, self.field_value):
             e.bind("<KeyRelease>", lambda ev: self._schedule(), add="+")
 
+        # la barra delle azioni prima della tabella: con la finestra di dimensione normale la
+        # tabella prendeva tutto lo spazio e i pulsanti non si vedevano
+        bar = ctk.CTkFrame(self, fg_color="transparent")
+        bar.pack(side="bottom", fill="x", pady=(8, 0))
         table = Card(self, padding=6)
         table.pack(fill="both", expand=True)
         self._style()
         cols = ("id", "module", "status", "created", "desc")
         self.tree = ttk.Treeview(table.body, columns=cols, show="headings", style="Mai.Treeview",
                                  selectmode="extended")
-        for c_, title, w, anchor in (("id", "#", 60, "e"), ("module", t("Modulo"), 200, "w"),
+        for c_, title, w, anchor in (("id", "#", 60, "e"), ("module", t("Modulo"), 240, "w"),
                                      ("status", t("Stato"), 100, "w"), ("created", t("Creato"), 140, "w"),
                                      ("desc", t("Descrizione"), 520, "w")):
-            self.tree.heading(c_, text=title)
+            self.tree.heading(c_, text=title, anchor=anchor)  # type: ignore[arg-type]
             self.tree.column(c_, width=w, anchor=anchor, stretch=(c_ == "desc"))
         vsb = ctk.CTkScrollbar(table.body, command=self.tree.yview)
         self.tree.configure(yscrollcommand=vsb.set)
@@ -87,8 +91,6 @@ class HistoryPage(ctk.CTkFrame):
         self.empty = EmptyState(table.body, "history", t("Nessun documento trovato"),
                                 t("Compila un documento dalla scheda Compila o modifica i filtri di ricerca."))
 
-        bar = ctk.CTkFrame(self, fg_color="transparent")
-        bar.pack(fill="x", pady=(8, 0))
         self.more_btn = button(bar, t("Carica altri"), self.load_more, kind="ghost")
         self.actions: List[ctk.CTkButton] = []
         for text, ic, cmd in ((t("Anteprima PDF"), "eye", self.preview), (t("Apri / modifica"), "pencil", self.open_selected),
@@ -135,12 +137,13 @@ class HistoryPage(ctk.CTkFrame):
         """Campi selezionabili: quelli del modulo scelto, oppure di tutti i moduli."""
         mod = next((m for m in self.win.modules if m.name == self.module.get()), None)
         mods = [mod] if mod else self.win.modules
-        names: list = []
+        self._field_keys: Dict[str, str] = {}
         for m in mods:
-            for k in (m.schema or {}).get("properties", {}):
-                if k not in names:
-                    names.append(k)
-        self._field_keys = {k.replace("_", " ").capitalize(): k for k in names}
+            for k, spec in (m.schema or {}).get("properties", {}).items():
+                if k not in self._field_keys.values():
+                    lbl = (spec or {}).get("title") or k.replace("_", " ").capitalize()
+                    # due campi diversi con lo stesso titolo in moduli diversi
+                    self._field_keys[lbl if lbl not in self._field_keys else f"{lbl} ({k})"] = k
         values = [t("Qualsiasi campo")] + list(self._field_keys)
         self.field_menu.configure(values=values)
         if self.field_menu.get() not in values:
@@ -187,6 +190,9 @@ class HistoryPage(ctk.CTkFrame):
                     field_filters=self._field_filter())
 
     def reload(self) -> None:
+        for e in (self.date_from, self.date_to):  # data non valida: evidenziata, non ignorata in silenzio
+            bad = bool(e.get().strip()) and self._iso(e.get()) is None
+            e.configure(border_color=C["danger"] if bad else C["border"])
         self.rows, self.total = self.win.db.search_reports(limit=PAGE_SIZE, offset=0, **self._filters())
         self._render(clear=True)
 
@@ -202,7 +208,7 @@ class HistoryPage(ctk.CTkFrame):
             desc = (r.get("input_description") or "").replace("\n", " ")
             self.tree.insert("", "end", iid=str(r["id"]), tags=(r.get("status"),), values=(
                 r["id"], r.get("module"), t(STATUS_LABEL.get(r.get("status"), r.get("status") or "")),
-                (r.get("created_at") or "")[:16].replace("T", " "), desc[:160]))
+                format_when(r.get("created_at")), desc[:160]))
         self.count_lbl.configure(text=t("{n} di {total} documenti", n=len(self.rows), total=self.total))
         if self.total > len(self.rows):
             self.more_btn.pack(side="left")
@@ -254,7 +260,7 @@ class HistoryPage(ctk.CTkFrame):
         sel = self._selected()
         p = sel[0].get("output_json_path") if sel else None
         if p and Path(p).exists():
-            os.startfile(str(Path(p).parent))  # type: ignore[attr-defined]
+            self.win.open_path(Path(p).parent)
         else:
             self.win.toast(t("Cartella di esportazione non disponibile."), "warning")
 
@@ -338,11 +344,18 @@ class HistoryPage(ctk.CTkFrame):
             return
         from ...exporters.summary_xlsx import export_summary
         f = self._filters()
-        period = " - ".join(x for x in (f["date_from"], f["date_to"]) if x)
-        export_summary(rows, Path(dest), title=t("Riepilogo documenti {p}", p=period).strip())
+        period = " - ".join(format_when(x) for x in (f["date_from"], f["date_to"]) if x)
+        try:
+            export_summary(rows, Path(dest), title=t("Riepilogo documenti {p}", p=period).strip())
+        except PermissionError:
+            self.win.toast(t("Impossibile scrivere il file: se è aperto in Excel chiudilo e riprova."), "error")
+            return
+        except Exception as exc:  # noqa: BLE001
+            self.win.toast(t("Esportazione non riuscita: {e}", e=exc), "error")
+            return
         self.win.toast(t("Esportato 1 documento in Excel.") if len(rows) == 1 else
                        t("Esportati {n} documenti in Excel.", n=len(rows)), "success",
-                       action=(t("Apri"), lambda: os.startfile(dest)))
+                       action=(t("Apri"), lambda: self.win.open_path(dest)))
 
     def import_table(self) -> None:
         mod = self.win.require_module()

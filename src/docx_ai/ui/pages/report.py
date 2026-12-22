@@ -12,13 +12,13 @@ from tkinter import filedialog
 from typing import Any, Dict, List, Optional
 
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageOps
 
 from ...module_manager import LoadedModule
 from ..design import C, GAP, font
 from ..i18n import t
 from ..icons import icon
-from ..widgets import Card, Chip, Stepper, autowrap, button, label, section, separator
+from ..widgets import Card, Chip, FitScroll, Stepper, autowrap, button, label, section, separator
 
 LOG = logging.getLogger(__name__)
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
@@ -30,6 +30,7 @@ class ReportPage(ctk.CTkFrame):
         super().__init__(parent, fg_color="transparent")
         self.win = win
         self.busy = False
+        self._from_page = True
         self.photos: List[Path] = []
         self.doc_files: List[Path] = []
         self._thumbs: List[ctk.CTkImage] = []
@@ -43,7 +44,8 @@ class ReportPage(ctk.CTkFrame):
         # ---------------------------------------------------------- colonna principale
         main = Card(self)
         main.grid(row=0, column=0, sticky="nsew", padx=(0, GAP // 2))
-        b = main.body
+        self.main_scroll = b = FitScroll(main.body)
+        b.pack(fill="both", expand=True)
         top = ctk.CTkFrame(b, fg_color="transparent")
         top.pack(fill="x")
         label(top, t("Nuovo documento"), kind="h2").pack(side="left")
@@ -103,7 +105,7 @@ class ReportPage(ctk.CTkFrame):
                              icon_name="sparkles", height=44)
         self.go_btn.pack(fill="x")
         self.stepper = Stepper(b, [t("Contesto"), t("AI"), t("Verifica fonti"), t("Revisione"), t("Export")])
-        self.stepper.pack(anchor="w", pady=(10, 0))
+        self.stepper.pack(fill="x", pady=(10, 0))
         self.live_toggle = ctk.CTkCheckBox(b, text=t("Mostra l'output dell'AI in tempo reale"),
                                            font=font("small"), command=self._toggle_live)
         self.live_toggle.pack(anchor="w", pady=(8, 0))
@@ -113,7 +115,8 @@ class ReportPage(ctk.CTkFrame):
         # ---------------------------------------------------------- opzioni
         side = Card(self)
         side.grid(row=0, column=1, sticky="nsew", padx=(GAP // 2, 0))
-        s = side.body
+        s = FitScroll(side.body)
+        s.pack(fill="both", expand=True)
         label(s, t("Opzioni"), kind="h3").pack(anchor="w")
         st = self.win.settings
         self.use_refs = ctk.BooleanVar(value=True)
@@ -129,8 +132,9 @@ class ReportPage(ctk.CTkFrame):
             box = ctk.CTkFrame(s, fg_color="transparent")
             box.pack(fill="x", pady=(12, 0))
             ctk.CTkSwitch(box, text=title, variable=var, font=font("body_b")).pack(anchor="w")
-            autowrap(label(box, sub, kind="small", muted=True, wraplength=300)).pack(fill="x", padx=(46, 0))
-        self.grounding.trace_add("write", lambda *a: st.set("ai.grounding", self.grounding.get()))
+            autowrap(label(box, sub, kind="small", muted=True, wraplength=300)).pack(fill="x", padx=(42, 0))
+        self.grounding.trace_add("write", lambda *a: self._grounding_changed())
+        win.on("setting", self._setting_changed)
 
         section(s, t("Creatività dell'AI"), t("Bassa = più fedele al testo (consigliato).")).pack(
             fill="x", pady=(18, 4))
@@ -155,6 +159,16 @@ class ReportPage(ctk.CTkFrame):
         self._update_quality()
 
     # ------------------------------------------------------------------ UI helpers
+    def _grounding_changed(self) -> None:
+        value = bool(self.grounding.get())
+        if bool(self.win.settings.get("ai.grounding")) != value:
+            self.win.settings.set("ai.grounding", value)
+            self.win.emit("setting", "ai.grounding")  # stesso interruttore in Impostazioni
+
+    def _setting_changed(self, key: str) -> None:
+        if key == "ai.grounding" and bool(self.win.settings.get(key)) != bool(self.grounding.get()):
+            self.grounding.set(bool(self.win.settings.get(key)))
+
     def on_show(self) -> None:
         self._update_module()
         self._update_ai_info()
@@ -215,13 +229,18 @@ class ReportPage(ctk.CTkFrame):
         if docs:
             self._render_docs()
         self._update_quality()
-        self.go_btn.configure(text=t("Compila da documenti") if docs else t("Compila con AI   (Ctrl+E)"))
+        if not self.busy:
+            self.go_btn.configure(text=self._go_text())
+
+    def _go_text(self) -> str:
+        return t("Compila da documenti") if self.mode.get() == t("Da documenti") else t("Compila con AI   (Ctrl+E)")
 
     def _toggle_live(self) -> None:
         if self.live_toggle.get():
             self.live.pack(fill="both", expand=True, pady=(6, 0))
         else:
             self.live.pack_forget()
+        self.main_scroll.fit()
 
     # ------------------------------------------------------------------ documenti
     def _add_docs(self) -> None:
@@ -272,7 +291,8 @@ class ReportPage(ctk.CTkFrame):
     def _add_from(self, folder: Path) -> None:
         files = filedialog.askopenfilenames(parent=self.win.root, initialdir=str(folder) if folder.is_dir() else None,
                                             filetypes=[(t("Immagini"), "*.jpg *.jpeg *.png")])
-        self.photos.extend(Path(f) for f in files if Path(f) not in self.photos)
+        self.photos.extend(Path(f) for f in files if Path(f) not in self.photos
+                           and Path(f).suffix.lower() in IMG_EXT)
         self._render_photos()
 
     def _render_photos(self) -> None:
@@ -280,23 +300,34 @@ class ReportPage(ctk.CTkFrame):
             w.destroy()
         self._thumbs.clear()
         if not self.photos:
+            # il riquadro delle anteprime non si rimpicciolisce da solo quando si svuota
+            self.photo_strip.configure(height=24)
             label(self.photo_strip, t("Nessuna foto: verranno inserite nel PDF del documento."), kind="small",
                   muted=True).pack(anchor="w")
+            self.main_scroll.fit()
             return
-        for p in self.photos:
+        for p in list(self.photos):
             try:
                 with Image.open(p) as im:
+                    # orientamento dello scatto e proporzioni vere (prima quadrate e deformate)
+                    im = ImageOps.exif_transpose(im)
                     im.thumbnail((160, 160))
-                    img = ctk.CTkImage(im.copy(), size=(72, 72))
+                    k = 72 / max(im.size)
+                    img = ctk.CTkImage(im.convert("RGB"), size=(max(1, round(im.width * k)), max(1, round(im.height * k))))
             except Exception:  # noqa: BLE001
+                self.photos.remove(p)  # restava in elenco, invisibile e senza "Rimuovi"
+                self.win.toast(t("Immagine non leggibile: {f}", f=p.name), "warning")
                 continue
             self._thumbs.append(img)
+        cols = max(1, (self.photo_strip.winfo_width() or 480) // 88)
+        for i, (p, img) in enumerate(zip(self.photos, self._thumbs)):
             cell = ctk.CTkFrame(self.photo_strip, fg_color="transparent")
-            cell.pack(side="left", padx=(0, 8))
+            cell.grid(row=i // cols, column=i % cols, padx=(0, 8), pady=(0, 4), sticky="s")
             ctk.CTkLabel(cell, text="", image=img).pack()
             ctk.CTkButton(cell, text=t("Rimuovi"), height=20, width=72, font=font("caption"),
                           fg_color="transparent", text_color=C["danger"], hover_color=C["danger_soft"],
                           command=lambda q=p: (self.photos.remove(q), self._render_photos())).pack()
+        self.main_scroll.fit()
 
     # ------------------------------------------------------------------ flusso
     def generate(self) -> None:
@@ -313,10 +344,11 @@ class ReportPage(ctk.CTkFrame):
             self.win.toast(t("Scrivi almeno una frase con le informazioni (10 caratteri)."), "warning")
             self.desc.focus_set()
             return
-        self.busy = True
+        self.busy = self._from_page = True
         self.go_btn.configure(state="disabled", text=t("Elaborazione in corso…"))
         self.stepper.reset()
         self.stepper.set(0, "run")
+        self.main_scroll.show_end()  # finestra bassa: l'avanzamento sta sotto il pulsante
         self.win.set_ai_state("busy", t("AI al lavoro…"))
         self.live.configure(state="normal")
         self.live.delete("1.0", "end")
@@ -372,14 +404,14 @@ class ReportPage(ctk.CTkFrame):
     def _fail(self, msg: str) -> None:
         self.busy = False
         self.stepper.set(1, "err")
-        self.go_btn.configure(state="normal", text=t("Compila con AI   (Ctrl+E)"))
+        self.go_btn.configure(state="normal", text=self._go_text())
         self.win.set_ai_state("error", t("AI: errore"))
         self.win.toast(t("Estrazione non riuscita: {e}", e=msg), "error")
         self.after(4000, self.win.refresh_ai)
 
     def _after_draft(self, mod, outcome, desc: str, sources: List[str]) -> None:
         self.busy = False
-        self.go_btn.configure(state="normal", text=t("Compila con AI   (Ctrl+E)"))
+        self.go_btn.configure(state="normal", text=self._go_text())
         self.win.ai_state = "idle"  # altrimenti refresh_ai lascerebbe "AI al lavoro…" per sempre
         self.win.refresh_ai()
         if not outcome.data:
@@ -441,6 +473,14 @@ class ReportPage(ctk.CTkFrame):
     def _done(self, mod, json_p: Path, doc_p: Optional[Path], pdf_p: Path) -> None:
         self.busy = False
         self.stepper.set(4, "ok")
+        self.win.emit("reports")
+        self.win.refresh_status()
+        if self._from_page:  # una bozza ripresa non deve cancellare cio' che si stava scrivendo qui
+            self._clear_inputs()
+        from ..dialogs.export_done import ExportDoneDialog
+        ExportDoneDialog(self.win, mod, json_p, doc_p, pdf_p, on_new=self.reset)
+
+    def _clear_inputs(self) -> None:
         self.photos.clear()
         self._render_photos()
         # il testo e' salvato nel documento: lasciarlo qui faceva accodare le informazioni
@@ -448,17 +488,14 @@ class ReportPage(ctk.CTkFrame):
         self.desc.delete("1.0", "end")
         self._show_placeholder()
         self._update_quality()
-        self.win.emit("reports")
-        self.win.refresh_status()
-        from ..dialogs.export_done import ExportDoneDialog
-        ExportDoneDialog(self.win, mod, json_p, doc_p, pdf_p, on_new=self.reset)
+        self.doc_files.clear()
+        self._render_docs()
 
     def reset(self) -> None:
-        self.desc.delete("1.0", "end")
-        self._show_placeholder()
         self.stepper.reset()
         self._update_quality()
         self.win.show_page("report")
+        self.desc.focus_set()
 
     def resume_draft(self, report_id: int) -> None:
         row = self.win.db.get_report(report_id)
@@ -479,6 +516,7 @@ class ReportPage(ctk.CTkFrame):
             self.stepper.set(i, "ok")
         self.stepper.set(3, "run")
         desc = row.get("input_description") or ""
+        self._from_page = False
         self.open_review(mod, report_id, data, desc, [desc], notes=row.get("review_notes") or "")
 
     def _compile_from_docs(self) -> None:
@@ -497,13 +535,17 @@ class ReportPage(ctk.CTkFrame):
         except Exception as exc:  # noqa: BLE001
             self.win.toast(t("Errore: {e}", e=exc), "error")
 
-    def _use_documents_data(self, mod: LoadedModule, data: Dict[str, Any], sources: List[str]) -> None:
+    def _use_documents_data(self, mod: LoadedModule, data: Dict[str, Any], sources: List[str],
+                            files: List[str]) -> None:
         """Dati letti dai documenti -> bozza nello Storico -> revisione -> esportazione."""
-        names = ", ".join(p.name for p in self.doc_files)
+        self._from_page = True
+        names = ", ".join(files)
         desc = t("Compilato dai documenti: {f}", f=names)
         rid = self.win.db.create_report(module_id=mod.id, module_version=mod.version, status="draft",
                                         input_description=desc,
                                         draft_json=json.dumps(data, ensure_ascii=False), source="documents")
+        if self.photos:  # le foto scelte in questa scheda andavano perse con "Da documenti"
+            self.win.reports.add_photos(rid, self.photos)
         self.win.emit("reports")
         self.stepper.reset()
         for i in range(3):

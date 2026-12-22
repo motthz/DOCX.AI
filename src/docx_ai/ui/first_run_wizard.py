@@ -25,6 +25,10 @@ except Exception:  # noqa: BLE001
     messagebox = None  # type: ignore
 
 
+from .i18n import LANGS, current_language, set_language, t
+from .theme import center_window
+
+
 class FirstRunWizard:
     """Modal wizard. Call run() to execute. Returns True if user completed setup."""
 
@@ -57,7 +61,7 @@ class FirstRunWizard:
             _scale = max(1.0, float(master.tk.call("tk", "scaling")) / 1.333)
         except Exception:  # noqa: BLE001
             _scale = 1.0
-        self.top.geometry(f"{int(620 * min(_scale, 1.5))}x{int(500 * min(_scale, 1.5))}")
+        center_window(self.top, int(620 * min(_scale, 1.5)), int(500 * min(_scale, 1.5)))
         self.top.resizable(False, False)
         self.top.transient(master)
         self.top.grab_set()
@@ -179,6 +183,13 @@ class FirstRunWizard:
             self._finish()
             return
         if self.step < 3:
+            if self.step == 0 and self.lang.get() != current_language():
+                # la procedura prosegue subito nella lingua scelta
+                set_language(self.lang.get())
+                for w in self.top.winfo_children():
+                    w.destroy()
+                self.top.title("Configura DOCX.AI — prima esecuzione")
+                self._build()
             self.step += 1
             self._show_step()
 
@@ -202,7 +213,7 @@ class FirstRunWizard:
                 pass
 
         try:
-            _append("[*] Avvio self-test di sistema…")
+            _append("[*] " + t("Avvio self-test di sistema…"))
             if self.config is not None and self.db is not None:
                 # Try import
                 # Use the already-running config/db? We run simple DB smoke here.
@@ -213,20 +224,21 @@ class FirstRunWizard:
                     val2 = self.db.get_setting("wizard_selftest_key")
                     if val is not None:
                         self.db.set_setting("wizard_selftest_key", val)
-                    _append("[OK] Database: lettura e scrittura" if val2 else "[WARN] Database non verificato")
+                    _append("[OK] " + t("Database: lettura e scrittura") if val2 else
+                            "[WARN] " + t("Database non verificato"))
                 except Exception as exc:  # noqa: BLE001
-                    _append(f"[WARN] DB test fallito: {exc}")
+                    _append("[WARN] " + t("Database non verificato") + f": {exc}")
             # Try to validate DOCX/XLSX/PDF exporters? Skip to save time.
-            _append("[OK] Componenti UI caricate correttamente.")
-            _append("[OK] Lingua: %s" % self.lang.get())
+            _append("[OK] " + t("Componenti dell'interfaccia caricati."))
+            _append("[OK] " + t("Lingua: {l}", l=LANGS.get(self.lang.get(), self.lang.get())))
             ws = Path(self.workspace.get())
             try:
                 ws.mkdir(parents=True, exist_ok=True)
-                _append(f"[OK] Workspace accessibile: {ws}")
+                _append("[OK] " + t("Cartella dati accessibile: {d}", d=ws))
             except Exception as exc:  # noqa: BLE001
-                _append(f"[ERR] Workspace non accessibile: {exc}")
+                _append("[ERR] " + t("Cartella dati non accessibile: {e}", e=exc))
             _append("")
-            _append("[PASS] Configurazione iniziale completata.")
+            _append("[PASS] " + t("Configurazione iniziale completata."))
         finally:
             self.top.after(250, lambda: self.btn_next.configure(state="normal"))
             try:

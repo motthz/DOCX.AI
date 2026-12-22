@@ -7,13 +7,15 @@
 
 from __future__ import annotations
 
+import json
 import logging
-import os
+import re
 import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
-from typing import Any, Callable, Dict, List, Optional, Set
+from tkinter import font as tkfont
+from typing import Any, Callable, Dict, List, Optional
 
 from ..docintelligence import (
     AuditEngine,
@@ -29,7 +31,10 @@ from ..docintelligence import (
     SourceRef,
 )
 from ..module_manager import LoadedModule, ModuleManager
-from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window
+from ..llm import field_semantics as fs
+from ..numformat import enum_label, format_number, parse_number
+from .i18n import current_language, t
+from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys
 
 
 LOG = logging.getLogger(__name__)
@@ -38,33 +43,31 @@ LOG = logging.getLogger(__name__)
 # =============================================================
 # HELPERS
 # =============================================================
-class _BackgroundWorker(tk.Toplevel):
-    """Modal progress dialog with cancel button.
+class OperationCancelled(Exception):
+    """L'utente ha premuto Annulla."""
 
-    Runs `target(*args, **kwargs)` in a background thread.
-    Returns via callback(result, error).
+
+class _BackgroundWorker(tk.Toplevel):
+    """Finestra di avanzamento con Annulla.
+
+    Esegue ``target(progress_cb=...)`` in un thread e poi chiama ``on_done(result, error)``
+    nell'interfaccia. Annulla (o la X) chiude subito: il lavoro si ferma al primo
+    avanzamento e il suo risultato viene scartato.
     """
 
-    def __init__(self, master, title: str, message: str,
-                 target: Callable,
-                 on_done: Callable,
-                 on_progress: Optional[Callable[[str], None]] = None,
-                 use_thread: bool = True,
-                 args: tuple = (), kwargs: Optional[dict] = None):
+    def __init__(self, master, title: str, message: str, target: Callable, on_done: Callable):
         super().__init__(master)
         self.title(title)
-        self.geometry("460x180")
         self.resizable(False, False)
-        center_window(self, 460, 180)
-        self.transient(master)
-        try: self.grab_set()
-        except Exception: pass
         apply_theme(self)
-        self._result = None
-        self._error: Optional[Exception] = None
+        self.configure(bg=COLORS["card_bg"])
+        center_window(self, 460, 200)
+        self.transient(master)
+        self._owner = master
         self._on_done = on_done
-        self._on_progress_cb = on_progress
+        self._target = target
         self._cancelled = False
+        self._closed = False
 
         frame = tk.Frame(self, bg=COLORS["card_bg"])
         frame.pack(fill="both", expand=True, padx=18, pady=18)
@@ -74,103 +77,164 @@ class _BackgroundWorker(tk.Toplevel):
         tk.Label(frame, textvariable=self.status_var, font=FONTS["body"],
                  fg=COLORS["muted"], bg=COLORS["card_bg"],
                  anchor="w", justify="left", wraplength=400).pack(fill="x", pady=(10, 14))
+        ttk.Button(frame, text="Annulla", style="Secondary.TButton",
+                   command=self._on_cancel).pack(side="bottom", anchor="e")
         self.pb = ttk.Progressbar(frame, mode="indeterminate")
         self.pb.pack(fill="x", pady=(0, 14))
         self.pb.start(12)
-        ttk.Button(frame, text="Annulla", style="Secondary.TButton",
-                   command=self._on_cancel).pack(side="right")
-        self.update()
-
-        self._target = target
-        self._args = args or ()
-        self._kwargs = kwargs or {}
-        if use_thread:
-            t = threading.Thread(target=self._run, daemon=True)
-            t.start()
-        else:
-            self.after(100, self._run)
-
-    def progress(self, msg: str) -> None:
+        dialog_keys(self, self._on_cancel)
+        self.update_idletasks()
         try:
-            self.status_var.set(msg)
-            if self._on_progress_cb:
-                try: self._on_progress_cb(msg)
-                except Exception: pass
-            self.update_idletasks()
-        except Exception:  # noqa: BLE001
+            self.wait_visibility()
+            self.grab_set()
+            self.focus_set()
+        except tk.TclError:
             pass
+        threading.Thread(target=self._run, daemon=True).start()
 
     def _on_cancel(self) -> None:
         self._cancelled = True
-        self.status_var.set("Annullamento…")
-        self.update()
+        self._finish(None, OperationCancelled())
+
+    def _post(self, fn: Callable[[], None]) -> None:
+        try:
+            self._owner.after(0, fn)
+        except (tk.TclError, RuntimeError):
+            pass  # finestra principale chiusa nel frattempo
+
+    def _progress(self, msg: str) -> None:
+        if self._cancelled:
+            raise OperationCancelled()
+
+        def show() -> None:
+            if not self._closed:
+                self.status_var.set(msg)
+        self._post(show)
 
     def _run(self) -> None:
+        result: Any = None
+        error: Optional[BaseException] = None
         try:
-            def progress_cb(m: str) -> None:
-                if not self.winfo_exists():
-                    return
-                self.after(0, lambda: self.progress(m))
-            self._kwargs["progress_cb"] = progress_cb
-            self._result = self._target(*self._args, **self._kwargs)
+            result = self._target(progress_cb=self._progress)
+        except OperationCancelled:
+            return
         except Exception as exc:  # noqa: BLE001
             LOG.exception("Worker error")
-            self._error = exc
-        self.after(0, self._finish)
+            error = exc
+        self._post(lambda: self._finish(result, error))
 
-    def _finish(self) -> None:
+    def _finish(self, result: Any, error: Optional[BaseException]) -> None:
+        if self._closed:
+            return
+        self._closed = True
         try:
             self.pb.stop()
-        except Exception:  # noqa: BLE001
+            self.grab_release()
+            self.destroy()
+        except tk.TclError:
             pass
         try:
-            res = self._result
-            err = self._error
-            self.destroy()
-            self._on_done(res, err)
+            if self._owner.winfo_exists():
+                self._on_done(result, error)
         except Exception as exc:  # noqa: BLE001
             # un errore qui lasciava la finestra "in elaborazione" senza nessun messaggio
             LOG.exception("Completamento operazione")
             try:
-                messagebox.showerror("Errore", f"Operazione non completata: {exc}", parent=self.master)
-            except Exception:  # noqa: BLE001
+                messagebox.showerror("Errore", t("Operazione non completata: {e}", e=exc), parent=self._owner)
+            except tk.TclError:
                 pass
+
+
+class _ToolWindow(tk.Toplevel):
+    """Base delle finestre "Documenti AI": Esc, conferma se il risultato non e' salvato,
+    stato coerente dopo un errore o un annullamento."""
+
+    def __init__(self, master, title: str, size: tuple, minsize: tuple):
+        super().__init__(master)
+        apply_theme(self)
+        self.title(title)
+        self.minsize(*(min(m, int(s * 0.88)) for m, s in
+                       zip(minsize, (self.winfo_screenwidth(), self.winfo_screenheight()))))
+        center_window(self, *size)
+        self.transient(master)
+        self._unsaved = False
+        self.lbl_status: tk.Label
+        self.btn_save: ttk.Button
+        dialog_keys(self, self.request_close)
+
+    def request_close(self) -> None:
+        if self._unsaved and not messagebox.askyesno(
+                "Risultato non salvato", "Chiudere senza salvare il risultato?", parent=self):
+            return
+        self.destroy()
+
+    def _start(self, status: str) -> None:
+        self.lbl_status.configure(text="⏳  " + status)
+        self.btn_save.configure(state="disabled")
+
+    def _failed(self, title: str, err: BaseException) -> None:
+        """Errore o annullamento: lo stato non resta "in corso" e un risultato precedente
+        si puo' ancora salvare."""
+        cancelled = isinstance(err, OperationCancelled)
+        self.lbl_status.configure(text=t("Operazione annullata.") if cancelled else t("Operazione non riuscita."))
+        self.btn_save.configure(state="normal" if self._unsaved else "disabled")
+        if not cancelled:
+            messagebox.showerror(title, str(err), parent=self)
 
 
 # =============================================================
 # 1) DOCUMENT CREATION
 # =============================================================
+def _pages(n: int) -> str:
+    return t("1 pagina") if n == 1 else t("{n} pagine", n=n)
+
+
+def _module_choices(mm: Any) -> Dict[str, str]:
+    """Nome leggibile -> identificativo dei moduli, per i menu a tendina."""
+    out: Dict[str, str] = {}
+    for m in mm.list_modules():
+        out[m.name if m.name not in out else f"{m.name} ({m.slug})"] = m.slug
+    return out
+
+
 def _solid_header(win: tk.Misc, title: str, subtitle: str) -> tk.Frame:
     """Intestazione dei dialoghi documenti (tinta unita, testo che va a capo)."""
     bg = COLORS["header_start"]
     header = tk.Frame(win, bg=bg)
     header.pack(fill="x")
-    tk.Label(header, text=title, fg="white", bg=bg, font=FONTS["h1"], anchor="w").pack(
-        fill="x", padx=24, pady=(14, 0))
+    tk.Label(header, text=title, fg="white", bg=bg, font=FONTS["h2"], anchor="w").pack(
+        fill="x", padx=24, pady=(10, 0))
     tk.Label(header, text=subtitle, fg=COLORS["text_white_muted"], bg=bg, font=FONTS["body_sm"],
-             anchor="w", justify="left", wraplength=860).pack(fill="x", padx=24, pady=(2, 14))
+             anchor="w", justify="left", wraplength=860).pack(fill="x", padx=24, pady=(0, 10))
     return header
 
 
-class DocumentCreationDialog(tk.Toplevel):
+def _read_only(w: tk.Text) -> tk.Text:
+    """Testo da consultare: si seleziona e si copia, ma non sembra modificabile."""
+    def key(e: Any) -> Optional[str]:
+        ctrl = bool(e.state & 0x4)
+        if (ctrl and e.keysym.lower() in ("c", "a", "insert")) or e.keysym in (
+                "Up", "Down", "Left", "Right", "Prior", "Next", "Home", "End", "Tab", "ISO_Left_Tab", "Escape"):
+            return None
+        return "break"
+    w.bind("<Key>", key)
+    for seq in ("<<Paste>>", "<<Cut>>", "<<Clear>>", "<<PasteSelection>>"):
+        w.bind(seq, lambda e: "break")
+    return w
+
+
+class DocumentCreationDialog(_ToolWindow):
     def __init__(self, master,
                  generator: DocumentGenerator,
                  rules_manager: RulesManager,
                  output_dir_root: Path,
                  modules: Optional[ModuleManager] = None):
-        super().__init__(master)
+        super().__init__(master, "Creazione documento — DOCX.AI", (900, 680), (820, 600))
         self.generator = generator
         self.rules_manager = rules_manager
         self.output_dir_root = output_dir_root
         self.modules = modules
         self._last_result: Optional[tuple] = None  # (GeneratedDocument, docs)
-
-        apply_theme(self)
-        self.title("Creazione documento — DOCX.AI")
-        self.geometry("900x680")
-        self.minsize(820, 600)
-        center_window(self, 900, 680)
-        self.transient(master)
 
         self.reference_folder_var = tk.StringVar()
         self.template_var = tk.StringVar()
@@ -187,7 +251,7 @@ class DocumentCreationDialog(tk.Toplevel):
         body.pack(fill="both", expand=True, padx=16, pady=12)
 
         # --- Input card ---
-        in_card = RoundedCard(body, bg=COLORS["card_bg"])
+        in_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         in_card.pack(fill="x")
         in_f = in_card.content
 
@@ -211,20 +275,21 @@ class DocumentCreationDialog(tk.Toplevel):
         row3.pack(fill="x", pady=2)
         tk.Label(row3, text="Modulo (per regole):", font=FONTS["body_bold"],
                  fg=COLORS["text"], bg=COLORS["card_bg"], width=22, anchor="w").pack(side="left")
+        self._modules: Dict[str, str] = {}
         self.modules_combo = ttk.Combobox(row3, textvariable=self.selected_module_var,
                                           state="readonly", values=[])
         self.modules_combo.pack(side="left", fill="x", expand=True)
         if self.modules:
             try:
-                mods = self.modules.list_modules()
-                self.modules_combo["values"] = [m.slug for m in mods]
+                self._modules = _module_choices(self.modules)
+                self.modules_combo["values"] = [""] + list(self._modules)
             except Exception:  # noqa: BLE001
                 pass
 
         tk.Label(in_f, text="Descrizione del documento da creare:", font=FONTS["body_bold"],
                  fg=COLORS["text"], bg=COLORS["card_bg"], anchor="w").pack(
                      fill="x", pady=(10, 4))
-        self.desc = tk.Text(in_f, height=6,
+        self.desc = tk.Text(in_f, height=4,
                             **ModernTheme.text_widget_kwargs(multiline=True))
         self.desc.pack(fill="x")
 
@@ -234,7 +299,7 @@ class DocumentCreationDialog(tk.Toplevel):
                    command=self._on_generate).pack(side="right")
 
         # --- Output card ---
-        out_card = RoundedCard(body, bg=COLORS["card_bg"])
+        out_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         out_card.pack(fill="both", expand=True, pady=(12, 0))
         of = out_card.content
 
@@ -247,26 +312,29 @@ class DocumentCreationDialog(tk.Toplevel):
         nb.add(self.tab_fonti, text=" Fonti usate ")
         nb.add(self.tab_segnalazioni, text=" Segnalazioni ")
 
-        self.preview_text = tk.Text(self.tab_anteprima,
+        self.preview_text = tk.Text(self.tab_anteprima, height=5,
                                     **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(self.tab_anteprima, orient="vertical", command=self.preview_text.yview)
         self.preview_text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.preview_text.pack(side="left", fill="both", expand=True)
 
-        self.fonti_text = tk.Text(self.tab_fonti,
+        self.fonti_text = tk.Text(self.tab_fonti, height=5,
                                   **ModernTheme.text_widget_kwargs(multiline=True))
         sb2 = ttk.Scrollbar(self.tab_fonti, orient="vertical", command=self.fonti_text.yview)
         self.fonti_text.configure(yscrollcommand=sb2.set)
         sb2.pack(side="right", fill="y")
         self.fonti_text.pack(side="left", fill="both", expand=True)
 
-        self.segnalazioni_text = tk.Text(self.tab_segnalazioni,
+        self.segnalazioni_text = tk.Text(self.tab_segnalazioni, height=5,
                                          **ModernTheme.text_widget_kwargs(multiline=True))
         sb3 = ttk.Scrollbar(self.tab_segnalazioni, orient="vertical", command=self.segnalazioni_text.yview)
         self.segnalazioni_text.configure(yscrollcommand=sb3.set)
         sb3.pack(side="right", fill="y")
         self.segnalazioni_text.pack(side="left", fill="both", expand=True)
+
+        for w in (self.fonti_text, self.segnalazioni_text):
+            _read_only(w)
 
         # Bottom
         bottom = tk.Frame(body, bg=COLORS["bg"])
@@ -275,7 +343,7 @@ class DocumentCreationDialog(tk.Toplevel):
                                    fg=COLORS["muted"], bg=COLORS["bg"], anchor="w")
         self.lbl_status.pack(side="left")
         ttk.Button(bottom, text="Chiudi", style="Secondary.TButton",
-                   command=self.destroy).pack(side="right", padx=(8, 0))
+                   command=self.request_close).pack(side="right", padx=(8, 0))
         self.btn_save = ttk.Button(bottom, text="💾  Salva versione approvata",
                                    style="Primary.TButton", command=self._on_save,
                                    state="disabled")
@@ -311,7 +379,7 @@ class DocumentCreationDialog(tk.Toplevel):
                 parent=self,
             ):
                 return
-        mod_slug = self.selected_module_var.get().strip()
+        mod_slug = self._modules.get(self.selected_module_var.get(), "")
         loaded_mod: Optional[LoadedModule] = None
         if mod_slug and self.modules:
             try:
@@ -331,10 +399,9 @@ class DocumentCreationDialog(tk.Toplevel):
 
         def _done(res, err):
             if err:
-                messagebox.showerror("Errore generazione",
-                                     f"Errore durante la generazione:\n\n{err}",
-                                     parent=self)
+                self._failed("Errore generazione", err)
                 return
+            self._unsaved = True
             gen, docs = res
             self._last_result = (gen, docs)
             self.preview_text.delete("1.0", "end")
@@ -355,35 +422,34 @@ class DocumentCreationDialog(tk.Toplevel):
             except Exception:  # noqa: BLE001
                 pass
             self.fonti_text.delete("1.0", "end")
-            lines = [f"Documenti analizzati: {len(docs)}", ""]
+            lines = [t("Documenti analizzati: {n}", n=len(docs)), ""]
             for d in docs:
-                lines.append(f"• {d.path.name}" + (f" — {d.pages_count} pagine" if d.pages_count else ""))
+                lines.append(f"• {d.path.name}" + (" — " + _pages(d.pages_count) if d.pages_count else ""))
                 if d.used_ocr:
                     lines[-1] += " [OCR]"
             lines.append("")
-            lines.append("Fonti usate per l'output:")
+            lines.append(t("Fonti usate per l'output:"))
             if gen.sources:
                 for s in gen.sources:
                     lines.append(f"- {s.to_display()}")
             else:
-                lines.append("(nessuna tracciata)")
+                lines.append(t("(nessuna tracciata)"))
             self.fonti_text.insert("1.0", "\n".join(lines))
             self.segnalazioni_text.delete("1.0", "end")
             if gen.placeholders_found:
                 self.segnalazioni_text.insert("1.0",
-                    "⚠  Dati mancanti con [DA DEFINIRE] nelle sezioni:\n\n" +
+                    "⚠  " + t("Dati mancanti con [DA DEFINIRE] nelle sezioni:") + "\n\n" +
                     "\n".join(f"• {p}" for p in gen.placeholders_found),
                 )
             else:
                 self.segnalazioni_text.insert(
-                    "1.0", "Nessun placeholder [DA DEFINIRE] rilevato.\n\n"
-                    "Verifica comunque la bozza prima di approvare."
+                    "1.0", t("Nessun placeholder [DA DEFINIRE] rilevato.\n\n"
+                             "Verifica comunque la bozza prima di approvare.")
                 )
             self.btn_save.configure(state="normal")
             self.lbl_status.configure(
-                text=f"✓  Bozza generata — {len(docs)} documenti analizzati")
-        self.lbl_status.configure(text="⏳  Elaborazione in corso…")
-        self.btn_save.configure(state="disabled")
+                text="✓  " + t("Bozza generata — documenti analizzati: {n}", n=len(docs)))
+        self._start(t("Elaborazione in corso…"))
         _BackgroundWorker(
             self, "Generazione bozza", "Avvio generazione documento…",
             target=_worker, on_done=_done,
@@ -400,16 +466,18 @@ class DocumentCreationDialog(tk.Toplevel):
         if not target:
             return
         gen, docs = self._last_result
+        gen.body_markdown = self.preview_text.get("1.0", "end-1c")  # con le correzioni dell'utente
         try:
             paths = self.generator.save_approved(gen, Path(target))
         except Exception as exc:  # noqa: BLE001
             LOG.exception("Salvataggio fallito")
             messagebox.showerror("Errore salvataggio", str(exc), parent=self)
             return
-        names = ", ".join(p.name for p in paths.values())
+        self._unsaved = False
+        names = "\n".join(p.name for p in paths.values())
         messagebox.showinfo(
             "Salvato",
-            f"Documento approvato salvato in:\n{target}\n\nFile creati: {names}",
+            t("Documento approvato salvato in:\n{d}\n\nFile creati:\n{f}", d=target, f=names),
             parent=self,
         )
 
@@ -417,105 +485,47 @@ class DocumentCreationDialog(tk.Toplevel):
 # =============================================================
 # 2) DOCUMENT MODIFICATION
 # =============================================================
-class DocumentModificationDialog(tk.Toplevel):
+class DocumentModificationDialog(_ToolWindow):
     def __init__(self, master,
                  modifier: DocumentModifier,
                  loader: DocumentLoader,
-                 output_dir_root: Path,
-                 *,
-                 module_manager: Any = None,
-                 loaded_module: Any = None):
-        super().__init__(master)
+                 output_dir_root: Path):
+        super().__init__(master, "Modifica documento — DOCX.AI", (1000, 720), (900, 640))
         self.modifier = modifier
         self.loader = loader
         self.output_dir_root = output_dir_root
-        self.mm = module_manager
-        self._loaded_module = loaded_module
-        self._modules_cache: Dict[str, Any] = {}
         self._last_modified: Optional[ModifiedDocument] = None
         self._last_path: Optional[Path] = None
         self._last_doc = None
         self._callig_handwriting_fonts: List[str] = []
 
-        apply_theme(self)
-        self.title("Modifica documento — DOCX.AI")
-        self.geometry("1000x720")
-        self.minsize(900, 640)
-        center_window(self, 1000, 720)
-        self.transient(master)
-
         self.source_var = tk.StringVar()
-        self.module_var = tk.StringVar()
-        self.req_template_var = tk.StringVar(value="— Template richieste —")
+        self.req_template_var = tk.StringVar(value=t("— Template richieste —"))
         self.callig_enable_var = tk.BooleanVar(value=False)
         self.callig_font_var = tk.StringVar(value="")
         self._discover_calligraphic_fonts()
         self._build_ui()
 
     # --------------------------------------------------------------
-    @staticmethod
-    def _discover_calligraphic_fonts_system() -> List[str]:
-        """Cerca font calligrafici nella cartella Fonts di Windows.
-
-        Ritorna lista di nomi font tipo "Segoe Script", "Bradley Hand ITC",
-        "Lucida Handwriting", "Vivaldi", "Freestyle Script", "French Script MT",
-        "Mistral", "Brush Script MT", "Monotype Corsiva".
-        """
-        found: List[str] = []
-        candidates = [
-            "Segoe Script", "Bradley Hand ITC", "Lucida Handwriting",
-            "Vivaldi", "Freestyle Script", "French Script MT",
-            "Mistral", "Brush Script MT", "Monotype Corsiva",
-            "Gigi", "Jokerman", "Comic Sans MS",
-        ]
-        fonts_dir = Path(os.environ.get("WINDIR", r"C:\Windows")) / "Fonts"
-        try:
-            available_names: Set[str] = set()
-            if fonts_dir.is_dir():
-                for f in fonts_dir.iterdir():
-                    if f.is_file() and f.suffix.lower() in {".ttf", ".otf", ".ttc"}:
-                        stem = f.stem
-                        # Nome font approssimato dallo stem
-                        base = stem.split(" ")[0] if " " in stem else stem
-                        available_names.add(stem)
-                        available_names.add(base)
-            # Confronta con candidati (match fuzzy)
-            for c in candidates:
-                if c in available_names:
-                    found.append(c)
-                    continue
-                # Match per stem parziale
-                first_word = c.split()[0]
-                if any(first_word.lower() in x.lower() for x in available_names):
-                    found.append(c)
-        except Exception:  # noqa: BLE001
-            pass
-        # Fallback: sempre Comic Sans MS se esiste (quasi sempre in Windows)
-        fallback = [c for c in ["Segoe Script", "Comic Sans MS"] if c not in found]
-        found = found + fallback
-        # Deduplica preservando ordine
-        out: List[str] = []
-        for c in found:
-            if c not in out:
-                out.append(c)
-        return out
-
     def _discover_calligraphic_fonts(self) -> None:
-        try:
-            self._callig_handwriting_fonts = self._discover_calligraphic_fonts_system()
-        except Exception:  # noqa: BLE001
-            self._callig_handwriting_fonts = ["Segoe Script", "Comic Sans MS"]
+        """Solo i caratteri davvero installati: un nome assente veniva scritto nel documento
+        e Word lo sostituiva con un carattere normale, senza avvisare."""
+        candidates = ("Segoe Script", "Bradley Hand ITC", "Lucida Handwriting", "Vivaldi", "Freestyle Script",
+                      "French Script MT", "Mistral", "Brush Script MT", "Monotype Corsiva", "Ink Free",
+                      "Segoe Print", "Gigi", "Comic Sans MS")
+        installed = {f.lower() for f in tkfont.families(self)}
+        self._callig_handwriting_fonts = [c for c in candidates if c.lower() in installed]
         if self._callig_handwriting_fonts:
             self.callig_font_var.set(self._callig_handwriting_fonts[0])
 
     def _build_ui(self) -> None:
         _solid_header(self, "Modifica documento",
-                      "Carica un documento (o scansione), seleziona il modulo, evidenzia le parti e genera la nuova versione.")
+                      "Carica un documento o una scansione, descrivi le modifiche e genera la nuova versione.")
 
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=16, pady=12)
 
-        in_card = RoundedCard(body, bg=COLORS["card_bg"])
+        in_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         in_card.pack(fill="x")
         inf = in_card.content
 
@@ -536,50 +546,6 @@ class DocumentModificationDialog(tk.Toplevel):
                                        font=("Segoe UI", 9, "bold"))
         self.load_badge_lbl.pack(fill="x", pady=(4, 0), anchor="w")
 
-        # Modulo associato (se abbiamo ModuleManager)
-        rmod = tk.Frame(inf, bg=COLORS["card_bg"])
-        rmod.pack(fill="x", pady=(6, 2))
-        tk.Label(rmod, text="📦  Modulo associato:",
-                 font=FONTS["body_bold"], fg=COLORS["text"],
-                 bg=COLORS["card_bg"], width=18, anchor="w").pack(side="left")
-        if self.mm is not None:
-            vals: List[str] = []
-            try:
-                for entry in self.mm.list_modules() or []:
-                    slug = entry["slug"] if isinstance(entry, dict) else entry.slug
-                    try:
-                        mobj = entry if hasattr(entry, "schema") else self.mm.load_module(slug)
-                        name = mobj.name if hasattr(mobj, "name") else slug
-                        lab = f"{name}  (slug: {slug})"
-                        vals.append(lab)
-                        self._modules_cache[lab] = mobj
-                    except Exception:  # noqa: BLE001
-                        continue
-            except Exception:  # noqa: BLE001
-                vals = []
-            self.module_cmb = ttk.Combobox(
-                rmod, values=vals, state="readonly",
-                textvariable=self.module_var,
-            )
-            self.module_cmb.pack(side="left", fill="x", expand=True, padx=(0, 8))
-            if self._loaded_module is not None:
-                try:
-                    nm = self._loaded_module.name if hasattr(self._loaded_module, "name") else ""
-                    sl = self._loaded_module.slug if hasattr(self._loaded_module, "slug") else ""
-                    want = f"{nm}  (slug: {sl})"
-                    if want in vals:
-                        self.module_var.set(want)
-                except Exception:  # noqa: BLE001
-                    pass
-            if vals and not self.module_var.get():
-                self.module_var.set(vals[0])
-        else:
-            self.module_cmb = ttk.Combobox(
-                rmod, values=["(nessun module manager disponibile)"],
-                state="disabled",
-            )
-            self.module_cmb.pack(side="left", fill="x", expand=True, padx=(0, 8))
-
         tk.Label(inf, text="Richiesta/e di modifica (una per riga):",
                  font=FONTS["body_bold"], fg=COLORS["text"],
                  bg=COLORS["card_bg"], anchor="w").pack(fill="x", pady=(10, 2))
@@ -590,13 +556,13 @@ class DocumentModificationDialog(tk.Toplevel):
                   background=COLORS["card_bg"], foreground=COLORS["muted"],
                   ).pack(side="left")
         tpl_values = [
-            "— Template richieste —",
-            "Rimuovi questa scritta a mano: <INSERISCI TESTO>",
-            "Aggiungi scritta (stesso stile calligrafico): <INSERISCI TESTO>",
-            "Riscrivi come testo formattato, rimuovendo note scritte a mano",
-            "Integra le note a mano nel testo del modulo, mantenendo lo schema",
-            "Cancella tutti i timbri e le firme a mano, lascia solo testo stampato",
-            "Copia i valori dalla tabella di sinistra nei campi corrispondenti",
+            t("— Template richieste —"),
+            t("Rimuovi questa scritta a mano: <INSERISCI TESTO>"),
+            t("Aggiungi scritta (stesso stile calligrafico): <INSERISCI TESTO>"),
+            t("Riscrivi come testo formattato, rimuovendo note scritte a mano"),
+            t("Integra le note a mano nel testo del modulo, mantenendo lo schema"),
+            t("Cancella tutti i timbri e le firme a mano, lascia solo testo stampato"),
+            t("Copia i valori dalla tabella di sinistra nei campi corrispondenti"),
         ]
         self.req_template_cmb = ttk.Combobox(
             rtpl_row, values=tpl_values, textvariable=self.req_template_var,
@@ -608,7 +574,7 @@ class DocumentModificationDialog(tk.Toplevel):
                    command=self._on_append_req_template,
                    ).pack(side="right")
 
-        self.req_text = tk.Text(inf, height=5,
+        self.req_text = tk.Text(inf, height=3,
                                 **ModernTheme.text_widget_kwargs(multiline=True))
         self.req_text.pack(fill="x")
 
@@ -617,7 +583,7 @@ class DocumentModificationDialog(tk.Toplevel):
         ttk.Button(bbar, text="🧠  Genera versione modificata",
                    style="Primary.TButton", command=self._on_modify).pack(side="right")
 
-        out_card = RoundedCard(body, bg=COLORS["card_bg"])
+        out_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         out_card.pack(fill="both", expand=True, pady=(12, 0))
         of = out_card.content
         nb = ttk.Notebook(of)
@@ -631,34 +597,39 @@ class DocumentModificationDialog(tk.Toplevel):
         nb.add(self.tab_diff, text=" 🔄 Confronto ")
         nb.add(self.tab_riassunto, text=" 📋 Riassunto modifiche ")
 
+        orig_btn_bar = tk.Frame(self.tab_orig, bg=COLORS["card_bg"])
+        orig_btn_bar.pack(side="bottom", fill="x", padx=6, pady=(0, 4))
         orig_wrap = tk.Frame(self.tab_orig, bg=COLORS["card_bg"])
         orig_wrap.pack(fill="both", expand=True, padx=6, pady=6)
         self.orig_txt = self._make_text(orig_wrap)
-        self.orig_txt.configure(height=14)
-        orig_btn_bar = tk.Frame(self.tab_orig, bg=COLORS["card_bg"])
-        orig_btn_bar.pack(fill="x", padx=6, pady=(0, 8))
         ttk.Button(orig_btn_bar,
                    text="➕  Aggiungi selezione a richieste di modifica",
-                   style="Primary.TButton",
+                   style="Secondary.TButton",
                    command=self._on_add_orig_selection_to_reqs,
                    ).pack(side="right")
         tk.Label(orig_btn_bar,
                  text="Seleziona una porzione di testo sopra, quindi clicca il pulsante per aggiungerla automaticamente alle richieste.",
-                 bg=COLORS["card_bg"], fg=COLORS["muted"],
+                 bg=COLORS["card_bg"], fg=COLORS["muted"], justify="left", anchor="w", wraplength=420,
                  font=FONTS["body_sm"]).pack(side="left", fill="x", expand=True)
 
         self.new_txt = self._make_text(self.tab_new)
         self.diff_txt = self._make_text(self.tab_diff)
         self.riass_txt = self._make_text(self.tab_riassunto)
+        for w in (self.orig_txt, self.diff_txt, self.riass_txt):
+            _read_only(w)
+        self._nb = nb
 
         bottom = tk.Frame(body, bg=COLORS["bg"])
         bottom.pack(fill="x", side="bottom", pady=(10, 0), before=out_card)
 
+        right_btns = tk.Frame(bottom, bg=COLORS["bg"])
+        right_btns.pack(side="right")
         # Calligrafia export
         callig_row = tk.Frame(bottom, bg=COLORS["bg"])
         callig_row.pack(side="left", fill="x", expand=True)
         ttk.Checkbutton(callig_row, text="✍️  Applica font calligrafico in output:",
                         variable=self.callig_enable_var,
+                        state="normal" if self._callig_handwriting_fonts else "disabled",
                         ).pack(side="left")
         if self._callig_handwriting_fonts:
             self.callig_cmb = ttk.Combobox(
@@ -667,18 +638,15 @@ class DocumentModificationDialog(tk.Toplevel):
             )
         else:
             self.callig_cmb = ttk.Combobox(
-                callig_row, values=["(nessun font trovato)"],
-                state="disabled", width=22,
+                callig_row, values=[], state="disabled", width=22,
             )
         self.callig_cmb.pack(side="left", padx=(8, 0))
 
-        right_btns = tk.Frame(bottom, bg=COLORS["bg"])
-        right_btns.pack(side="right")
-        self.lbl_status = tk.Label(right_btns, text="", font=FONTS["body_sm"],
-                                   fg=COLORS["muted"], bg=COLORS["bg"], anchor="e")
-        self.lbl_status.pack(side="left", fill="x", expand=True, padx=(0, 20))
+        self.lbl_status = tk.Label(bbar, text="", font=FONTS["body_sm"],
+                                   fg=COLORS["muted"], bg=COLORS["card_bg"], anchor="w")
+        self.lbl_status.pack(side="left")
         ttk.Button(right_btns, text="Chiudi", style="Secondary.TButton",
-                   command=self.destroy).pack(side="right", padx=(8, 0))
+                   command=self.request_close).pack(side="right", padx=(8, 0))
         self.btn_save = ttk.Button(right_btns, text="💾  Salva nuova versione",
                                    style="Primary.TButton", command=self._on_save,
                                    state="disabled")
@@ -724,7 +692,7 @@ class DocumentModificationDialog(tk.Toplevel):
         if len(selection_short) > 120:
             selection_short = selection_short[:117] + "…"
         append_line = (
-            f"Modifica: \"{selection_short}\" → [DESCRIVI QUI COSA VUOI CAMBIARE]"
+            t("Modifica: \"{s}\" → [DESCRIVI QUI COSA VUOI CAMBIARE]", s=selection_short)
         )
         try:
             cur = self.req_text.get("1.0", "end-1c") or ""
@@ -736,11 +704,11 @@ class DocumentModificationDialog(tk.Toplevel):
         except Exception as exc:  # noqa: BLE001
             LOG.warning("Aggiungi selezione a richieste fallito: %s", exc)
         self.lbl_status.configure(
-            text=f"✓  Aggiunta selezione ({len(sel)} caratteri) alle richieste.")
+            text="✓  " + t("Aggiunta selezione ({n} caratteri) alle richieste.", n=len(sel)))
 
     @staticmethod
     def _make_text(parent) -> tk.Text:
-        t = tk.Text(parent, **ModernTheme.text_widget_kwargs(multiline=True))
+        t = tk.Text(parent, height=5, **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(parent, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -759,64 +727,65 @@ class DocumentModificationDialog(tk.Toplevel):
         )
         if f:
             self.source_var.set(f)
-            self.load_badge_lbl.configure(text="")
+            self.load_badge_lbl.configure(text="", bg=COLORS["card_bg"], padx=0, pady=0)
+            self._on_load()  # prima serviva anche "Carica": senza, si modificava il documento precedente
 
-    def _on_load(self):
-        p = self.source_var.get().strip()
+    def _on_load(self, then: Optional[Callable[[], None]] = None) -> None:
+        p = self.source_var.get().strip().strip('"')
         if not p:
+            messagebox.showwarning("Carica prima", "Scegli un documento sorgente.", parent=self)
             return
-        try:
-            self._last_doc = self.loader.load_file(Path(p))
-            self._last_path = Path(p)
-            pages = self._last_doc.pages_count or 0
-            # Rileva se OCR e' stato applicato o file è immagine
-            ext = Path(p).suffix.lower().lstrip(".")
-            ocr_applied = bool(getattr(self._last_doc, "used_ocr", False))
-            is_image = ext in {"jpg", "jpeg", "png"}
-            msg_core = f"✓  Caricato: {Path(p).name}" + (f" ({pages} pagine)" if pages else "")
-            self.lbl_status.configure(text=msg_core)
-            if ocr_applied or is_image:
-                badge = (
-                    "📷  [OCR applicato] Testo estratto da scansione/immagine — "
-                    "controlla che non ci siano errori di battitura prima di modificare."
-                )
-                self.load_badge_lbl.configure(
-                    text=badge, fg=COLORS["success_800"],
-                    bg=COLORS["success_50"],
-                )
-                # Aggiungi un bordo colorato al badge per evidenziare
-                try:
-                    self.load_badge_lbl.configure(
-                        padx=10, pady=6,
-                    )
-                except Exception:
-                    pass
-            else:
-                self.load_badge_lbl.configure(
-                    text="(formato testo/DOCX/XLSX — nessun OCR necessario)",
-                    fg=COLORS["muted"], bg=COLORS["card_bg"],
-                )
-            # Popola tab Originale con il testo caricato
-            try:
-                orig_text = getattr(self._last_doc, "full_text", None) or ""
-                self.orig_txt.delete("1.0", "end")
-                self.orig_txt.insert("1.0", orig_text or "(nessun testo estratto)")
-            except Exception:  # noqa: BLE001
-                pass
-        except Exception as exc:  # noqa: BLE001
-            LOG.exception("Load fallito")
-            messagebox.showerror("Errore", str(exc), parent=self)
+        path = Path(p)
+        if not path.is_file():
+            messagebox.showerror("Errore", t("File non trovato:\n{f}", f=path), parent=self)
+            return
+
+        def _done(doc, err):
+            if err:
+                self._failed("Errore", err)
+                return
+            self._show_loaded(path, doc)
+            if then is not None:
+                then()
+        self._start(t("Lettura del documento…"))
+        _BackgroundWorker(self, "Lettura del documento", path.name,
+                          target=lambda progress_cb=None: self.loader.load_file(path), on_done=_done)
+
+    def _show_loaded(self, path: Path, doc: Any) -> None:
+        self._last_doc, self._last_path = doc, path
+        # il risultato del documento precedente non va salvato con il nome di quello nuovo
+        self._last_modified = None
+        self._unsaved = False
+        for box in (self.new_txt, self.diff_txt, self.riass_txt):
+            box.delete("1.0", "end")
+        pages = doc.pages_count or 0
+        self.lbl_status.configure(text="✓  " + t("Caricato: {f}", f=path.name) + (f" ({_pages(pages)})" if pages else ""))
+        if getattr(doc, "used_ocr", False) or path.suffix.lower() in {".jpg", ".jpeg", ".png"}:
+            self.load_badge_lbl.configure(
+                text=("📷  [OCR applicato] Testo estratto da scansione/immagine — "
+                      "controlla che non ci siano errori di battitura prima di modificare."),
+                fg=COLORS["success_800"], bg=COLORS["success_50"], padx=10, pady=6)
+        else:
+            self.load_badge_lbl.configure(text="", bg=COLORS["card_bg"], padx=0, pady=0)
+        self.orig_txt.delete("1.0", "end")
+        self.orig_txt.insert("1.0", getattr(doc, "full_text", None) or t("(nessun testo estratto)"))
 
     def _on_modify(self):
-        if self._last_doc is None:
-            messagebox.showwarning("Carica prima", "Carica un documento sorgente.",
-                                   parent=self)
+        typed = self.source_var.get().strip().strip('"')
+        if self._last_doc is None or (typed and Path(typed) != self._last_path):
+            self._on_load(then=self._on_modify)
             return
         req_raw = self.req_text.get("1.0", "end-1c").strip()
         if not req_raw:
             messagebox.showwarning("Modifica vuota",
                                    "Inserisci almeno una modifica da applicare.",
                                    parent=self)
+            return
+        if re.search(r"<INSERISCI TESTO>|<INSERT TEXT>|\[(?:DESCRIVI QUI|DESCRIBE HERE)[^\]]*\]", req_raw):
+            messagebox.showwarning("Richiesta da completare",
+                                   "Sostituisci le parti tra < > o [ ] con il testo o la modifica che vuoi.",
+                                   parent=self)
+            self.req_text.focus_set()
             return
         requests = [ModificationRequest(instruction=r.strip())
                     for r in req_raw.splitlines() if r.strip()]
@@ -825,16 +794,17 @@ class DocumentModificationDialog(tk.Toplevel):
                                         progress_cb=progress_cb or (lambda m: None))
         def _done(res, err):
             if err:
-                messagebox.showerror("Errore modifica", str(err), parent=self)
+                self._failed("Errore modifica", err)
                 return
+            self._unsaved = True
             mod = res
             self._last_modified = mod
             self.new_txt.delete("1.0", "end"); self.new_txt.insert("1.0", mod.modified_text)
             self.riass_txt.delete("1.0", "end")
-            lines = ["RIEPILOGO MODIFICHE:"]
-            lines += [f"- {c}" for c in mod.changes_summary] or ["(nessuno)"]
+            lines = [t("RIEPILOGO MODIFICHE:")]
+            lines += [f"- {c}" for c in mod.changes_summary] or [t("(nessuno)")]
             if mod.warnings:
-                lines += ["", "AVVERTENZE:"] + [f"• {w}" for w in mod.warnings]
+                lines += ["", t("AVVERTENZE:")] + [f"• {w}" for w in mod.warnings]
             self.riass_txt.insert("1.0", "\n".join(lines))
             # Diff
             self.diff_txt.delete("1.0", "end")
@@ -846,11 +816,11 @@ class DocumentModificationDialog(tk.Toplevel):
                     prefix = "— " if kind == "-" else "+ "
                     self.diff_txt.insert("end", prefix + line + "\n", tag)
             except Exception:  # noqa: BLE001
-                self.diff_txt.insert("1.0", "(confronto non disponibile)")
+                self.diff_txt.insert("1.0", t("(confronto non disponibile)"))
             self.btn_save.configure(state="normal")
-            self.lbl_status.configure(text="✓  Bozza di modifica generata")
-        self.lbl_status.configure(text="⏳  Applicazione modifiche…")
-        self.btn_save.configure(state="disabled")
+            self._nb.select(self.tab_new)
+            self.lbl_status.configure(text="✓  " + t("Bozza di modifica generata"))
+        self._start(t("Applicazione modifiche…"))
         _BackgroundWorker(self, "Modifica documento",
                           "Analisi e applicazione modifiche…",
                           target=_worker, on_done=_done)
@@ -858,19 +828,12 @@ class DocumentModificationDialog(tk.Toplevel):
     # ================================================================
     # Calligrafia: applica font ai file DOCX/PDF esportati
     # ================================================================
-    def _apply_calligraphic_font(self, paths: Dict[str, Path]) -> None:
-        """Post-processa i file salvati per applicare il font calligrafico scelto.
-
-        - DOCX: usa python-docx per settare .font.name a tutti i runs.
-        - PDF:  usa reportlab (se il percorso e' nostro) oppure pypdf non lo supporta nativamente
-          → come best effort per PDF rigeneriamo una mini cover note con il font;
-          la richiesta principale è DOCX quindi basta.
-        """
-        if not self.callig_enable_var.get():
-            return
+    def _apply_calligraphic_font(self, paths: Dict[str, Path]) -> bool:
+        """Applica il font calligrafico scelto al DOCX salvato (gli altri formati non lo
+        supportano). True se e' stato applicato davvero."""
         font_name = (self.callig_font_var.get() or "").strip()
-        if not font_name:
-            return
+        if not self.callig_enable_var.get() or not font_name:
+            return False
         # DOCX
         docx_path = paths.get("docx")
         if docx_path is not None and docx_path.is_file():
@@ -915,10 +878,12 @@ class DocumentModificationDialog(tk.Toplevel):
                     tmp.replace(docx_path)
                     LOG.info("DOCX %s: applicato font calligrafico %s (%d runs)",
                              docx_path.name, font_name, changed)
+                    return True
                 else:
                     LOG.warning("callig write fallito per %s", docx_path)
             except Exception as exc:  # noqa: BLE001
                 LOG.warning("Applicazione calligrafico DOCX fallita: %s", exc)
+        return False
 
     def _on_save(self):
         if not self._last_modified or not self._last_path:
@@ -929,6 +894,7 @@ class DocumentModificationDialog(tk.Toplevel):
         )
         if not target:
             return
+        self._last_modified.modified_text = self.new_txt.get("1.0", "end-1c")  # con le correzioni dell'utente
         try:
             paths = self.modifier.save_new_version(
                 self._last_path, self._last_modified, Path(target),
@@ -937,20 +903,22 @@ class DocumentModificationDialog(tk.Toplevel):
             LOG.exception("Salvataggio fallito")
             messagebox.showerror("Errore", str(exc), parent=self)
             return
+        self._unsaved = False
         # Post-process calligrafico (se abilitato)
+        applied = False
         try:
-            self._apply_calligraphic_font(paths)
+            applied = self._apply_calligraphic_font(paths)
         except Exception as exc:  # noqa: BLE001
             LOG.warning("Callig post-process fallito: %s", exc)
-        names = ", ".join(p.name for p in paths.values())
+        names = "\n".join(p.name for p in paths.values())
         extra = ""
         if self.callig_enable_var.get():
-            f = (self.callig_font_var.get() or "").strip() or "(scelto)"
-            extra = f"\nFont calligrafico applicato: {f}"
+            extra = "\n" + (t("Font calligrafico applicato: {f}", f=self.callig_font_var.get()) if applied else
+                            t("Font calligrafico non applicato: è disponibile solo per i file Word (.docx)."))
         messagebox.showinfo(
             "Salvato",
-            f"Nuova versione salvata in:\n{target}\n\nFile: {names}\n"
-            f"L'originale è rimasto intatto.{extra}",
+            t("Nuova versione salvata in:\n{d}\n\nFile:\n{f}\n\nL'originale è rimasto intatto.",
+              d=target, f=names) + extra,
             parent=self,
         )
 
@@ -958,25 +926,18 @@ class DocumentModificationDialog(tk.Toplevel):
 # =============================================================
 # 3) AUDIT
 # =============================================================
-class AuditDialog(tk.Toplevel):
+class AuditDialog(_ToolWindow):
     def __init__(self, master,
                  audit_engine: AuditEngine,
                  output_dir_root: Path):
-        super().__init__(master)
+        super().__init__(master, "Audit documenti — DOCX.AI", (1060, 760), (960, 680))
         self.engine = audit_engine
         self.output_dir_root = output_dir_root
         self._last_report: Optional[AuditReport] = None
 
-        apply_theme(self)
-        self.title("Audit documenti — DOCX.AI")
-        self.geometry("1060x760")
-        self.minsize(960, 680)
-        center_window(self, 1060, 760)
-        self.transient(master)
-
         self.folder_var = tk.StringVar()
         self.notes_var = tk.StringVar()
-        self.sev_filter_var = tk.StringVar(value="TUTTI")
+        self.sev_filter_var = tk.StringVar()
 
         self._build_ui()
 
@@ -987,7 +948,7 @@ class AuditDialog(tk.Toplevel):
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=16, pady=12)
 
-        in_card = RoundedCard(body, bg=COLORS["card_bg"])
+        in_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         in_card.pack(fill="x")
         inf = in_card.content
 
@@ -1003,14 +964,11 @@ class AuditDialog(tk.Toplevel):
         r2.pack(fill="x", pady=2)
         tk.Label(r2, text="Note aggiuntive (opzionali):", font=FONTS["body_bold"],
                  fg=COLORS["text"], bg=COLORS["card_bg"], width=22, anchor="w").pack(side="left")
-        ttk.Entry(r2, textvariable=self.notes_var).pack(side="left", fill="x", expand=True)
+        ttk.Entry(r2, textvariable=self.notes_var).pack(side="left", fill="x", expand=True, padx=(0, 8))
+        ttk.Button(r2, text="🧠  Avvia audit", style="Primary.TButton",
+                   command=self._on_start).pack(side="left")
 
-        bbar = tk.Frame(inf, bg=COLORS["card_bg"])
-        bbar.pack(fill="x", pady=(8, 0))
-        ttk.Button(bbar, text="🧠  Avvia audit", style="Primary.TButton",
-                   command=self._on_start).pack(side="right")
-
-        out_card = RoundedCard(body, bg=COLORS["card_bg"])
+        out_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         out_card.pack(fill="both", expand=True, pady=(12, 0))
         of = out_card.content
 
@@ -1022,7 +980,10 @@ class AuditDialog(tk.Toplevel):
         self.summary_lbl.pack(side="left", fill="x", expand=True)
         tk.Label(summary_bar, text="Filtro gravità:", bg=COLORS["card_bg"],
                  fg=COLORS["muted"], font=FONTS["body_sm"]).pack(side="left", padx=(8, 4))
-        values = ["TUTTI", "CRITICO", "ALTO", "MEDIO", "BASSO", "OSSERVAZIONE"]
+        self._severities = {t("Tutte"): "", t("Critica"): "CRITICO", t("Alta"): "ALTO", t("Media"): "MEDIO",
+                            t("Bassa"): "BASSO", t("Osservazione"): "OSSERVAZIONE"}
+        self.sev_filter_var.set(t("Tutte"))
+        values = list(self._severities)
         self.cmb_sev = ttk.Combobox(summary_bar, values=values, width=16,
                                     textvariable=self.sev_filter_var, state="readonly")
         self.cmb_sev.pack(side="left")
@@ -1039,13 +1000,15 @@ class AuditDialog(tk.Toplevel):
 
         # Findings: treeview + details
         tv_frame = tk.Frame(self.tab_findings, bg=COLORS["card_bg"])
+        det_frame = tk.Frame(self.tab_findings, bg=COLORS["card_bg"])
+        det_frame.pack(fill="x", side="bottom", pady=(6, 0))
         tv_frame.pack(fill="both", expand=True)
         cols = ("sev", "title", "conf", "files")
-        self.tv = ttk.Treeview(tv_frame, columns=cols, show="headings", height=14)
+        self.tv = ttk.Treeview(tv_frame, columns=cols, show="headings", height=4)
         self.tv.heading("sev", text="Gravità")
-        self.tv.heading("title", text="Titolo")
-        self.tv.heading("conf", text="Fiducia")
-        self.tv.heading("files", text="File")
+        self.tv.heading("title", text="Titolo", anchor="w")
+        self.tv.heading("conf", text="Fiducia", anchor="w")
+        self.tv.heading("files", text="File", anchor="w")
         self.tv.column("sev", width=110, anchor="center")
         self.tv.column("title", width=420)
         self.tv.column("conf", width=180)
@@ -1054,21 +1017,16 @@ class AuditDialog(tk.Toplevel):
         sbtv = ttk.Scrollbar(tv_frame, orient="vertical", command=self.tv.yview)
         self.tv.configure(yscrollcommand=sbtv.set)
         sbtv.pack(side="right", fill="y")
-        try:
-            self.tv.tag_configure("CRITICO", background="#f8d7da")
-            self.tv.tag_configure("ALTO", background="#ffe5b4")
-            self.tv.tag_configure("MEDIO", background="#fff3cd")
-            self.tv.tag_configure("BASSO", background="#d1ecf1")
-            self.tv.tag_configure("OSSERVAZIONE", background="#e2e3e5")
-        except Exception:  # noqa: BLE001
-            pass
-        self.details = tk.Text(self.tab_findings, height=12,
-                               **ModernTheme.text_widget_kwargs(multiline=True))
-        self.details.pack(fill="x", pady=(6, 0))
+        for tag, color in (("CRITICO", "#f8d7da"), ("ALTO", "#ffe5b4"), ("MEDIO", "#fff3cd"),
+                           ("BASSO", "#d1ecf1"), ("OSSERVAZIONE", "#e2e3e5")):
+            self.tv.tag_configure(tag, background=color, foreground="#1e293b")  # leggibile anche col tema scuro
+        self.details = self._mk_txt(det_frame)
         self.tv.bind("<<TreeviewSelect>>", self._on_select)
 
         self.report_txt = self._mk_txt(self.tab_report)
         self.q_txt = self._mk_txt(self.tab_q)
+        for w in (self.details, self.report_txt, self.q_txt):
+            _read_only(w)
 
         bottom = tk.Frame(body, bg=COLORS["bg"])
         bottom.pack(fill="x", side="bottom", pady=(10, 0), before=out_card)
@@ -1076,7 +1034,7 @@ class AuditDialog(tk.Toplevel):
                                    fg=COLORS["muted"], bg=COLORS["bg"], anchor="w")
         self.lbl_status.pack(side="left")
         ttk.Button(bottom, text="Chiudi", style="Secondary.TButton",
-                   command=self.destroy).pack(side="right", padx=(8, 0))
+                   command=self.request_close).pack(side="right", padx=(8, 0))
         self.btn_save = ttk.Button(bottom, text="💾  Esporta report",
                                    style="Primary.TButton", command=self._on_save,
                                    state="disabled")
@@ -1084,7 +1042,7 @@ class AuditDialog(tk.Toplevel):
 
     @staticmethod
     def _mk_txt(parent):
-        t = tk.Text(parent, **ModernTheme.text_widget_kwargs(multiline=True))
+        t = tk.Text(parent, height=5, **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(parent, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -1102,6 +1060,9 @@ class AuditDialog(tk.Toplevel):
             messagebox.showwarning("Cartella mancante",
                                    "Seleziona una cartella da auditare.", parent=self)
             return
+        if not Path(folder).is_dir():
+            messagebox.showerror("Cartella mancante", t("Cartella non trovata:\n{f}", f=folder), parent=self)
+            return
         notes = self.notes_var.get().strip()
         def _worker(progress_cb=None):
             return self.engine.audit_folder(
@@ -1110,65 +1071,81 @@ class AuditDialog(tk.Toplevel):
             )
         def _done(res, err):
             if err:
-                messagebox.showerror("Errore audit", str(err), parent=self)
+                self._failed("Errore audit", err)
                 return
+            self._unsaved = True
             report, docs = res
             self._last_report = report
-            self.summary_lbl.configure(text=report.summary)
+            summary = self._summary(report)
+            self.summary_lbl.configure(text=summary)
             self._reload_findings()
             # Report tab
             self.report_txt.delete("1.0", "end")
             self.report_txt.insert("1.0",
                 "\n".join([
-                    report.summary,
+                    summary,
                     "",
-                    f"File analizzati: {', '.join(report.files) if report.files else '(nessun file)'}",
+                    t("File analizzati: {f}", f=", ".join(report.files) or t("(nessun file)")),
                     "",
-                    "=== CONTROLLI EFFETTUATI ===",
+                    "=== " + t("CONTROLLI EFFETTUATI") + " ===",
                     "\n".join(f"- {c}" for c in report.controls_executed),
                     "",
-                    "=== COLLEGAMENTI TRA DOCUMENTI ===",
-                    "\n".join(f"- {c}" for c in report.links_between_documents) or "(nessuno)",
+                    "=== " + t("COLLEGAMENTI TRA DOCUMENTI") + " ===",
+                    "\n".join(f"- {c}" for c in report.links_between_documents) or t("(nessuno)"),
                     "",
                 ]),
             )
             # Q tab
             qlines = []
             for title, items in [
-                ("DOMANDE APERTE", report.open_questions),
-                ("INCOERENZE", report.inconsistencies),
-                ("DATI MANCANTI", report.missing_data),
-                ("PROBLEMI TRACCIABILITÀ", report.traceability_issues),
-                ("DOCUMENTI POTENZIALMENTE MANCANTI", report.potentially_missing_documents),
+                (t("DOMANDE APERTE"), report.open_questions),
+                (t("INCOERENZE"), report.inconsistencies),
+                (t("DATI MANCANTI"), report.missing_data),
+                (t("PROBLEMI TRACCIABILITÀ"), report.traceability_issues),
+                (t("DOCUMENTI POTENZIALMENTE MANCANTI"), report.potentially_missing_documents),
             ]:
                 qlines.append(f"=== {title} ===")
-                qlines += [f"- {x}" for x in items] or ["(nessuno)"]
+                qlines += [f"- {x}" for x in items] or [t("(nessuno)")]
                 qlines.append("")
             self.q_txt.delete("1.0", "end")
             self.q_txt.insert("1.0", "\n".join(qlines))
             self.btn_save.configure(state="normal")
             self.lbl_status.configure(
-                text=f"✓  Audit completato — {len(report.findings)} criticità, "
-                     f"{len(docs)} file analizzati.")
-        self.lbl_status.configure(text="⏳  Analisi pacchetto documentale…")
-        self.btn_save.configure(state="disabled")
+                text="✓  " + t("Audit completato — criticità: {n}, file analizzati: {m}.",
+                               n=len(report.findings), m=len(docs)))
+        self._start(t("Analisi pacchetto documentale…"))
         _BackgroundWorker(self, "Audit documenti",
                           "Avvio analisi critica dei documenti…",
                           target=_worker, on_done=_done)
 
+    def _severity(self, code: str) -> str:
+        return next((label for label, c in self._severities.items() if c == code), code)
+
+    def _summary(self, report: AuditReport) -> str:
+        counts = [(c, sum(f.severity == c for f in report.findings)) for c in self._severities.values() if c]
+        found = ", ".join(f"{self._severity(c).lower()} {n}" for c, n in counts if n)
+        return t("Documenti analizzati: {n}", n=report.total_documents) + "  ·  " + (
+            t("Criticità per gravità: {l}", l=found) if found else t("Nessuna criticità trovata"))
+
     def _reload_findings(self):
         if self._last_report is None:
             return
-        filt = self.sev_filter_var.get()
+        filt = self._severities.get(self.sev_filter_var.get(), "")
         self.tv.delete(*self.tv.get_children())
         for i, f in enumerate(self._last_report.findings):
-            if filt != "TUTTI" and f.severity != filt:
+            if filt and f.severity != filt:
                 continue
             sev = f.severity
             self.tv.insert("", "end", iid=str(i), tags=(sev,),
-                           values=(sev, f.title, f.confidence,
+                           values=(self._severity(sev), f.title, f.confidence,
                                    ", ".join(f.files[:2])[:80]))
         self.details.delete("1.0", "end")
+        rows = self.tv.get_children()
+        if rows:
+            self.tv.selection_set(rows[0])  # il dettaglio della prima e' subito visibile
+        else:
+            self.details.insert("1.0", t("Nessuna criticità con questa gravità.") if filt
+                                else t("Nessuna criticità trovata"))
 
     def _on_select(self, _event=None):
         sel = self.tv.selection()
@@ -1180,14 +1157,14 @@ class AuditDialog(tk.Toplevel):
         except Exception:  # noqa: BLE001
             return
         text = (
-            f"TITOLO: {f.title}\n"
-            f"GRAVITÀ: {f.severity}   —   FIDUCIA: {f.confidence}\n\n"
-            f"DESCRIZIONE:\n{f.description}\n\n"
+            f"{t('TITOLO')}: {f.title}\n"
+            f"{t('GRAVITÀ')}: {self._severity(f.severity)}   —   {t('FIDUCIA')}: {f.confidence}\n\n"
+            f"{t('DESCRIZIONE')}:\n{f.description}\n\n"
             f"FILE: {', '.join(f.files)}\n"
-            f"POSIZIONI: {'; '.join(f.locations)}\n\n"
-            f"EVIDENZA: {f.evidence}\n\n"
-            f"MOTIVO: {f.reason}\n\n"
-            f"SUGGERIMENTO: {f.suggestion}\n"
+            f"{t('POSIZIONI')}: {'; '.join(f.locations)}\n\n"
+            f"{t('EVIDENZA')}: {f.evidence}\n\n"
+            f"{t('MOTIVO')}: {f.reason}\n\n"
+            f"{t('SUGGERIMENTO')}: {f.suggestion}\n"
         )
         self.details.delete("1.0", "end")
         self.details.insert("1.0", text)
@@ -1206,10 +1183,11 @@ class AuditDialog(tk.Toplevel):
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Errore", str(exc), parent=self)
             return
+        self._unsaved = False
         messagebox.showinfo(
             "Esportato",
-            f"Report esportato in:\n{target}\n\n"
-            + ", ".join(p.name for p in paths.values()),
+            t("Report esportato in:\n{d}", d=target) + "\n\n"
+            + "\n".join(p.name for p in paths.values()),
             parent=self,
         )
 
@@ -1217,30 +1195,34 @@ class AuditDialog(tk.Toplevel):
 # =============================================================
 # 4) SMART FILL
 # =============================================================
-class SmartFillDialog(tk.Toplevel):
+def _type_label(name: str, spec: Dict[str, Any]) -> str:
+    from .pages.module import TYPE_LABELS
+    if spec.get("enum"):
+        return t("elenco")
+    base = fs.base_type(spec)
+    if base == "string" and fs.kind(name, spec) in ("date", "time"):
+        return t("data") if fs.kind(name, spec) == "date" else t("ora")
+    return t(TYPE_LABELS.get(base, "testo"))
+
+
+class SmartFillDialog(_ToolWindow):
     def __init__(self, master,
                  smart_fill_engine: SmartFillEngine,
                  rules_manager: RulesManager,
                  module_manager: ModuleManager,
                  output_dir_root: Path):
-        super().__init__(master)
+        super().__init__(master, "Compilazione smart — DOCX.AI", (1020, 760), (900, 640))
         self.engine = smart_fill_engine
         self.rules_manager = rules_manager
         self.mm = module_manager
         self.output_dir_root = output_dir_root
         self._last_result: Optional[SmartFillResult] = None
         self._loaded_module: Optional[LoadedModule] = None
-        self._module_slug_var = tk.StringVar()
+        self._module_var = tk.StringVar()
         self._folder_var = tk.StringVar()
         self._files_var: List[str] = []
         self._entries: Dict[str, tk.Widget] = {}
 
-        apply_theme(self)
-        self.title("Compilazione smart — DOCX.AI")
-        self.geometry("1020x760")
-        self.minsize(900, 640)
-        center_window(self, 1020, 760)
-        self.transient(master)
         self._build_ui()
 
     def _build_ui(self):
@@ -1250,7 +1232,7 @@ class SmartFillDialog(tk.Toplevel):
         body = tk.Frame(self, bg=COLORS["bg"])
         body.pack(fill="both", expand=True, padx=16, pady=12)
 
-        in_card = RoundedCard(body, bg=COLORS["card_bg"])
+        in_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         in_card.pack(fill="x")
         inf = in_card.content
 
@@ -1258,16 +1240,16 @@ class SmartFillDialog(tk.Toplevel):
         r1.pack(fill="x", pady=2)
         tk.Label(r1, text="Modulo:", font=FONTS["body_bold"],
                  fg=COLORS["text"], bg=COLORS["card_bg"], width=18, anchor="w").pack(side="left")
-        mod_vals = []
+        self._modules: Dict[str, str] = {}
         try:
-            mod_vals = [m.slug for m in self.mm.list_modules()]
+            self._modules = _module_choices(self.mm)
         except Exception:  # noqa: BLE001
             pass
-        self.mod_combo = ttk.Combobox(r1, values=mod_vals, textvariable=self._module_slug_var,
+        self.mod_combo = ttk.Combobox(r1, values=list(self._modules), textvariable=self._module_var,
                                       state="readonly")
-        self.mod_combo.pack(side="left", fill="x", expand=True, padx=(0, 8))
-        ttk.Button(r1, text="Carica modulo", style="Secondary.TButton",
-                   command=self._on_load_module).pack(side="left")
+        self.mod_combo.pack(side="left", fill="x", expand=True)
+        # scegliere il modulo basta: prima, senza "Carica modulo", si compilava quello precedente
+        self.mod_combo.bind("<<ComboboxSelected>>", lambda e: self._on_load_module())
 
         r2 = tk.Frame(inf, bg=COLORS["card_bg"])
         r2.pack(fill="x", pady=2)
@@ -1295,7 +1277,7 @@ class SmartFillDialog(tk.Toplevel):
                    style="Primary.TButton", command=self._on_fill).pack(side="right")
 
         # Output: fields editor
-        out_card = RoundedCard(body, bg=COLORS["card_bg"])
+        out_card = RoundedCard(body, padding=12, bg=COLORS["card_bg"])
         out_card.pack(fill="both", expand=True, pady=(12, 0))
         of = out_card.content
         tk.Label(of, text="Campi modificabili (puoi correggere prima di approvare):",
@@ -1303,7 +1285,7 @@ class SmartFillDialog(tk.Toplevel):
                  anchor="w").pack(fill="x")
         frm_container = tk.Frame(of, bg=COLORS["card_bg"])
         frm_container.pack(fill="both", expand=True, pady=(4, 0))
-        self.fields_canvas = tk.Canvas(frm_container, bg=COLORS["card_bg"],
+        self.fields_canvas = tk.Canvas(frm_container, bg=COLORS["card_bg"], height=140,
                                        highlightthickness=0)
         self.fields_sb = ttk.Scrollbar(frm_container, orient="vertical",
                                         command=self.fields_canvas.yview)
@@ -1318,6 +1300,9 @@ class SmartFillDialog(tk.Toplevel):
             lambda e: self.fields_canvas.configure(
                 scrollregion=self.fields_canvas.bbox("all")),
         )
+        self.fields_canvas.bind(
+            "<Configure>", lambda e: self.fields_canvas.itemconfigure(self._fields_window, width=e.width))
+        self.bind("<MouseWheel>", self._on_wheel, add="+")
 
         # Bottom
         bottom = tk.Frame(body, bg=COLORS["bg"])
@@ -1326,16 +1311,24 @@ class SmartFillDialog(tk.Toplevel):
                                    fg=COLORS["muted"], bg=COLORS["bg"], anchor="w")
         self.lbl_status.pack(side="left")
         ttk.Button(bottom, text="Chiudi", style="Secondary.TButton",
-                   command=self.destroy).pack(side="right", padx=(8, 0))
+                   command=self.request_close).pack(side="right", padx=(8, 0))
         self.btn_save = ttk.Button(bottom, text="💾  Salva dati approvati",
                                    style="Primary.TButton", command=self._on_save,
                                    state="disabled")
         self.btn_save.pack(side="right")
         # Dalla pagina Compila: i dati proseguono nel flusso normale (revisione -> documento
         # compilato DOCX/XLSX/PDF nello Storico). Senza questo si salvava solo un JSON.
-        self.on_use: Optional[Callable[[Any, Dict[str, Any], List[str]], None]] = None
+        self.on_use: Optional[Callable[[Any, Dict[str, Any], List[str], List[str]], None]] = None
         self.btn_use = ttk.Button(bottom, text="✓  Crea il documento con questi dati",
                                   style="Primary.TButton", command=self._on_use, state="disabled")
+
+    def _on_wheel(self, event: Any) -> None:
+        """La rotella scorre l'elenco dei campi (non i testi e gli elenchi, che hanno la loro)."""
+        w = event.widget
+        if isinstance(w, (tk.Text, ttk.Combobox)) or not str(w).startswith(str(self.fields_canvas)):
+            return
+        if self.fields_canvas.yview() != (0.0, 1.0):
+            self.fields_canvas.yview_scroll(-1 if event.delta > 0 else 1, "units")
 
     def _on_use(self) -> None:
         if self._last_result is None or self._loaded_module is None or self.on_use is None:
@@ -1345,27 +1338,21 @@ class SmartFillDialog(tk.Toplevel):
         names = [d.path.name for d in (self._last_result.documents_used or [])]
         mod = self._loaded_module
         self.destroy()
-        self.on_use(mod, data, texts or names)
+        self.on_use(mod, data, texts or names, names)
 
     # --------------------------------------------------------------
     def preload(self, files, module_slug: Optional[str] = None) -> None:
         """Precompila file e modulo (avvio dalla pagina Compila) e avvia subito la compilazione."""
         self._files_var = [str(f) for f in files]
-        try:
-            self.files_lbl.configure(text=f"{len(self._files_var)} file selezionati")
-        except Exception:  # noqa: BLE001
-            pass
+        self._show_files()
         if module_slug:
-            self._module_slug_var.set(module_slug)
-            try:
-                self._on_load_module()
-            except Exception:  # noqa: BLE001
-                pass
+            self._module_var.set(next((n for n, s in self._modules.items() if s == module_slug), ""))
+            self._on_load_module()
         if self._files_var and self._loaded_module is not None:
             self.after(300, self._on_fill)
 
     def _on_load_module(self):
-        slug = self._module_slug_var.get().strip()
+        slug = self._modules.get(self._module_var.get(), "")
         if not slug:
             return
         try:
@@ -1374,6 +1361,11 @@ class SmartFillDialog(tk.Toplevel):
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Modulo", str(exc), parent=self)
             return
+        self._last_result = None  # i valori trovati erano per l'altro modulo
+        self._unsaved = False
+        self.btn_save.configure(state="disabled")
+        self.btn_use.configure(state="disabled")
+        self.lbl_status.configure(text="")
         self._render_fields(mod.schema or {}, {}, {}, [])
 
     def _pick_folder(self):
@@ -1382,18 +1374,23 @@ class SmartFillDialog(tk.Toplevel):
             self._folder_var.set(f)
 
     def _pick_files(self):
-        fs = filedialog.askopenfilenames(
+        picked = filedialog.askopenfilenames(
             parent=self, title="File sorgenti",
             filetypes=[("Tutti i formati",
                         "*.pdf *.docx *.xlsx *.txt *.jpg *.jpeg *.png")],
         )
-        if fs:
-            self._files_var.extend(list(fs))
-            self.files_lbl.configure(text=f"{len(self._files_var)} file selezionati")
+        if picked:
+            self._files_var = list(dict.fromkeys(self._files_var + [str(f) for f in picked]))
+            self._show_files()
+
+    def _show_files(self) -> None:
+        names = [Path(f).name for f in self._files_var]
+        text = ", ".join(names[:3]) + (t(" e altri {n}", n=len(names) - 3) if len(names) > 3 else "")
+        self.files_lbl.configure(text=text or t("(nessuno)"))
 
     def _clear_files(self):
         self._files_var = []
-        self.files_lbl.configure(text="(nessuno)")
+        self._show_files()
 
     # --------------------------------------------------------------
     def _render_fields(self, schema, data, sources: Dict[str, Any],
@@ -1419,10 +1416,10 @@ class SmartFillDialog(tk.Toplevel):
             left.pack(side="left", fill="both", expand=True)
             title_row = tk.Frame(left, bg=COLORS["card_bg"])
             title_row.pack(fill="x")
-            lbl = tk.Label(title_row, text=key, font=FONTS["body_bold"],
+            lbl = tk.Label(title_row, text=spec.get("title") or key.replace("_", " ").capitalize(), font=FONTS["body_bold"],
                            fg=COLORS["text"], bg=COLORS["card_bg"], anchor="w")
             lbl.pack(side="left")
-            tk.Label(title_row, text=f" [{prop_type}]",
+            tk.Label(title_row, text="  " + _type_label(key, spec),
                      font=FONTS["body_sm"], fg=COLORS["muted"],
                      bg=COLORS["card_bg"], anchor="w").pack(side="left")
             # Conflict badge
@@ -1445,61 +1442,80 @@ class SmartFillDialog(tk.Toplevel):
                         txt_srcs.append(s.to_display())
                 if txt_srcs:
                     src_lbl = tk.Label(left,
-                        text="Fonte: " + " | ".join(txt_srcs[:3]),
+                        text=t("Fonte: ") + " | ".join(txt_srcs[:3]),
                         font=FONTS["body_sm"], fg="#155724", bg="#d4edda",
                         anchor="w", justify="left", wraplength=700, padx=6, pady=2)
                     src_lbl.pack(fill="x", pady=(2, 0))
             if has_conflict:
                 for c in conflicts:
                     if c.field == key:
-                        alts = "  /  ".join(f"{v}" for v in c.alternatives)
+                        alts = "  /  ".join(str(v) for v in c.values())
                         tk.Label(left,
-                            text=f"Alternative: {alts}",
+                            text=t("Valori diversi nei documenti: {v}", v=alts),
                             font=FONTS["body_sm"], fg="#721c24", bg="#f8d7da",
                             anchor="w", justify="left", wraplength=700,
                             padx=6, pady=2).pack(fill="x", pady=(2, 0))
             # Right: editor entry
             right = tk.Frame(row, bg=COLORS["card_bg"])
             right.pack(side="right", padx=(10, 0))
+            val = data.get(key)
+            if isinstance(val, str) and val.strip() in ("[DA COMPILARE]", "NON_SPECIFICATO"):
+                val = None  # segnaposto interni: il campo resta vuoto
             if is_array or is_obj:
                 txt = tk.Text(right, height=3, width=52,
                               **ModernTheme.text_widget_kwargs(multiline=True))
                 txt.pack()
-                import json as _j
-                val = data.get(key)
-                if val not in (None, ""):
-                    if isinstance(val, (dict, list)):
-                        try: val = _j.dumps(val, ensure_ascii=False)
-                        except Exception: val = str(val)
-                    txt.insert("1.0", str(val))
+                if val not in (None, "", [], {}):
+                    from .dialogs.review import ReviewDialog
+                    txt.insert("1.0", ReviewDialog._array_to_text(val) if isinstance(val, list) else
+                               json.dumps(val, ensure_ascii=False) if isinstance(val, dict) else str(val))
                 self._entries[key] = txt
+                continue
+            var = tk.StringVar()
+            choices = self._choices(spec)
+            if choices is None:
+                ttk.Entry(right, textvariable=var, width=52).pack()
             else:
-                var = tk.StringVar()
-                ent = ttk.Entry(right, textvariable=var, width=52)
-                ent.pack()
-                val = data.get(key)
-                if val not in (None, ""):
-                    var.set(str(val))
-                self._entries[key] = var
+                ttk.Combobox(right, textvariable=var, width=50, values=[""] + choices, state="readonly").pack()
+            if isinstance(val, bool):
+                var.set(t("Sì") if val else t("No"))
+            elif spec.get("enum"):
+                var.set(enum_label(val))
+            elif val not in (None, ""):
+                var.set(format_number(val, decimal="." if current_language() == "en-US" else ","))
+            self._entries[key] = var
 
-    def _collect_edited_data(self):
-        import json as _j
-        out = {}
+    @staticmethod
+    def _choices(spec: Dict[str, Any]) -> Optional[List[str]]:
+        if spec.get("enum"):
+            return [enum_label(v) for v in spec["enum"]]
+        return [t("Sì"), t("No")] if fs.base_type(spec) == "boolean" else None
+
+    def _collect_edited_data(self) -> Dict[str, Any]:
+        """Valori della finestra con il tipo giusto (numeri e sì/no erano salvati come testo)."""
+        from .dialogs.review import ReviewDialog
+        out: Dict[str, Any] = {}
         if self._loaded_module is None:
             return out
-        schema = self._loaded_module.schema or {}
+        props = (self._loaded_module.schema or {}).get("properties", {})
         for k, w in self._entries.items():
-            spec = schema.get("properties", {}).get(k, {}) or {}
-            t = spec.get("type", "string")
-            if isinstance(w, tk.StringVar):
-                raw = w.get()
-            else:  # Text
-                raw = w.get("1.0", "end-1c")
-            if t in ("object", "array"):
+            spec = props.get(k) or {}
+            kind = fs.base_type(spec)
+            raw = (w.get() if isinstance(w, tk.StringVar) else w.get("1.0", "end-1c")).strip()
+            if kind == "array":
+                out[k] = ReviewDialog._text_to_array(raw, spec)
+            elif kind == "object":
                 try:
-                    out[k] = _j.loads(raw) if raw.strip() else ({} if t == "object" else [])
-                except Exception:  # noqa: BLE001
+                    out[k] = json.loads(raw) if raw else {}
+                except ValueError:
                     out[k] = raw
+            elif kind == "boolean":
+                out[k] = {t("Sì"): True, t("No"): False}.get(raw)
+            elif kind in ("number", "integer"):
+                num = parse_number(raw, decimal="." if current_language() == "en-US" else ",")
+                out[k] = (int(num) if num == int(num) else num) if num is not None else raw or None
+            elif spec.get("enum"):
+                out[k] = {enum_label(v): v for v in spec["enum"]}.get(raw, raw)
             else:
                 out[k] = raw
         return out
@@ -1507,14 +1523,17 @@ class SmartFillDialog(tk.Toplevel):
     # --------------------------------------------------------------
     def _on_fill(self):
         if self._loaded_module is None:
-            messagebox.showwarning("Modulo", "Prima seleziona e carica un modulo.",
+            messagebox.showwarning("Modulo", "Prima seleziona un modulo.",
                                    parent=self)
             return
         folder = self._folder_var.get().strip()
         if not folder and not self._files_var:
             if not messagebox.askyesno("Nessun documento",
-                "Nessuna cartella/file selezionato. Vuoi procedere lo stesso?"):
+                "Nessuna cartella/file selezionato. Vuoi procedere lo stesso?", parent=self):
                 return
+        if folder and not Path(folder).is_dir():
+            messagebox.showerror("Cartella mancante", t("Cartella non trovata:\n{f}", f=folder), parent=self)
+            return
         module = self._loaded_module
         folder_p = Path(folder) if folder else None
         files_p = [Path(p) for p in self._files_var]
@@ -1527,22 +1546,22 @@ class SmartFillDialog(tk.Toplevel):
             )
         def _done(res, err):
             if err:
-                messagebox.showerror("Errore compilazione", str(err), parent=self)
+                self._failed("Errore compilazione", err)
                 return
+            self._unsaved = True
             r: SmartFillResult = res
             self._last_result = r
             self._render_fields(module.schema or {}, r.data, r.fields_with_sources,
                                 r.conflicts)
             msg = r.summary
             if r.validation_errors:
-                msg += f" — {len(r.validation_errors)} errori di validazione"
+                msg += " — " + t("campi da controllare: {n}", n=len(r.validation_errors))
             self.lbl_status.configure(text="✓  " + msg)
             self.btn_save.configure(state="normal")
             if self.on_use is not None:
                 self.btn_use.pack(side="right", padx=(0, 8))
                 self.btn_use.configure(state="normal")
-        self.lbl_status.configure(text="⏳  Compilazione smart in corso…")
-        self.btn_save.configure(state="disabled")
+        self._start(t("Compilazione smart in corso…"))
         _BackgroundWorker(self, "Compilazione smart",
                           "Analisi documenti e campi del modulo…",
                           target=_worker, on_done=_done)
@@ -1565,6 +1584,7 @@ class SmartFillDialog(tk.Toplevel):
         except Exception as exc:  # noqa: BLE001
             messagebox.showerror("Errore", str(exc), parent=self)
             return
+        self._unsaved = False
         messagebox.showinfo("Salvato",
-            f"Dati approvati salvati in:\n{target}\n\n"
-            + ", ".join(p.name for p in paths.values()), parent=self)
+            t("Dati approvati salvati in:\n{d}", d=target) + "\n\n"
+            + "\n".join(p.name for p in paths.values()), parent=self)

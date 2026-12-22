@@ -13,6 +13,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
+from ..numformat import format_number
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
@@ -45,14 +46,14 @@ def _format_value(value: Any) -> str:
         parts: List[str] = []
         for idx, item in enumerate(value, 1):
             if isinstance(item, dict):
-                inner = "  ".join(f"{k}: {v}" for k, v in item.items())
+                inner = "  ".join(f"{k}: {format_number(v)}" for k, v in item.items())
                 parts.append(f"{idx}. {inner}")
             else:
-                parts.append(f"{idx}. {item}")
+                parts.append(f"{idx}. {format_number(item)}")
         return "\n".join(parts)
     if isinstance(value, dict):
-        return "  ".join(f"{k}: {v}" for k, v in value.items())
-    return str(value)
+        return "  ".join(f"{k}: {format_number(v)}" for k, v in value.items())
+    return format_number(value)
 
 
 def _group_fields(schema_props: Dict[str, Any], data: Dict[str, Any]

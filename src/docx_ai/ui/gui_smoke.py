@@ -64,6 +64,17 @@ def run(app: Any, *, lang: str = "it-IT", dark: bool = False, shots: Optional[Pa
             shots / f"{name}.png")
 
 
+    def check_page(key: str) -> None:
+        """La scheda aperta deve vedersi davvero: puo' essere costruita senza errori ma
+        restare coperta dallo sfondo (schede vuote dopo la preparazione anticipata)."""
+        host = win.page_host
+        x, y = host.winfo_rootx() + host.winfo_width() // 2, host.winfo_rooty() + host.winfo_height() // 2
+        seen = root.winfo_containing(x, y)
+        if seen is None or not str(seen).startswith(str(win.pages[key])):
+            errors.append(f"scheda {key} vuota: al centro si vede {seen}")
+            print(f"[FAIL] scheda {key} vuota", flush=True)
+
+
     def dialog(factory):
         def run():
             factory()
@@ -156,6 +167,8 @@ def run(app: Any, *, lang: str = "it-IT", dark: bool = False, shots: Optional[Pa
         root.after(2800, close_toplevels)  # chiude anche i dialoghi modali (wait_window)
         try:
             res = fn()
+            if name.startswith("page_"):
+                root.after(1800, lambda n=name[5:]: check_page(n))
             target = res if hasattr(res, "winfo_exists") and res is not root else None
             root.after(2200, lambda: shot(name, target))
             print(f"[OK]   {name}", flush=True)

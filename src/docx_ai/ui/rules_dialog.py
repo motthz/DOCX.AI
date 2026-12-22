@@ -16,7 +16,8 @@ from tkinter import messagebox, ttk
 from typing import Dict, Optional
 
 from ..docintelligence import RulesManager, FEATURE_RULES_FILES, GLOBAL_FEATURE_KEY, FEATURE_LABELS_V2
-from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window
+from .i18n import t
+from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys
 
 
 LOG = logging.getLogger(__name__)
@@ -59,7 +60,7 @@ class RulesEditorDialog(tk.Toplevel):
         self._build_ui()
         self._load_initial()
         self._dirty = False
-        self.protocol("WM_DELETE_WINDOW", self._on_close)
+        dialog_keys(self, self._on_close)
 
     # --------------------------------------------------------------
     def _build_ui(self) -> None:
@@ -103,7 +104,7 @@ class RulesEditorDialog(tk.Toplevel):
             top_bar, text="Istruzioni permanenti per l'AI (una per riga)",
             font=FONTS["body_bold"], fg=COLORS["text"], bg=COLORS["card_bg"], anchor="w",
         ).pack(side="left")
-        self.status_var = tk.StringVar(value="— Nessuna modifica —")
+        self.status_var = tk.StringVar(value=t("— Nessuna modifica —"))
         tk.Label(
             top_bar, textvariable=self.status_var,
             font=FONTS["body_sm"], fg=COLORS["muted"], bg=COLORS["card_bg"], anchor="e",
@@ -124,18 +125,6 @@ class RulesEditorDialog(tk.Toplevel):
             padx=12, pady=8,
         ).pack(fill="x")
 
-        text_frame = tk.Frame(card_inner, bg=COLORS["card_bg"])
-        text_frame.pack(fill="both", expand=True)
-        self.text = tk.Text(
-            text_frame, undo=True,
-            **ModernTheme.text_widget_kwargs(multiline=True)
-        )
-        sb = ttk.Scrollbar(text_frame, orient="vertical", command=self.text.yview)
-        self.text.configure(yscrollcommand=sb.set)
-        sb.pack(side="right", fill="y")
-        self.text.pack(side="left", fill="both", expand=True)
-        self.text.bind("<<Modified>>", self._on_modified)
-
         info_bar = tk.Label(
             card_inner,
             text=(
@@ -146,7 +135,19 @@ class RulesEditorDialog(tk.Toplevel):
             font=FONTS["body_sm"], fg=COLORS["muted"], bg=COLORS["card_bg"],
             justify="left", anchor="w", wraplength=int(640 * scale),
         )
-        info_bar.pack(fill="x", pady=(8, 0))
+        info_bar.pack(side="bottom", fill="x", pady=(8, 0))  # prima del testo, che si prende tutto lo spazio
+
+        text_frame = tk.Frame(card_inner, bg=COLORS["card_bg"])
+        text_frame.pack(fill="both", expand=True)
+        self.text = tk.Text(
+            text_frame, undo=True, height=8,
+            **ModernTheme.text_widget_kwargs(multiline=True)
+        )
+        sb = ttk.Scrollbar(text_frame, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.text.pack(side="left", fill="both", expand=True)
+        self.text.bind("<<Modified>>", self._on_modified)
 
         # a capo alla larghezza della finestra: su una riga sola gli esempi allargavano il
         # riquadro oltre il bordo destro (testo e stato "Nessuna modifica" tagliati)
@@ -162,9 +163,9 @@ class RulesEditorDialog(tk.Toplevel):
             fkey = self.feature_key if self.feature_key in FEATURE_RULES_FILES else GLOBAL_FEATURE_KEY
             file_name = FEATURE_RULES_FILES.get(fkey, GLOBAL_FEATURE_KEY + "_rules.txt")
             label = FEATURE_LABELS_IT.get(fkey, FEATURE_LABELS_IT.get(GLOBAL_FEATURE_KEY, self.feature_key))
-            return f"Funzione: {label}  ·  {file_name}"
+            return t("Funzione: {n}", n=t(label)) + f"  ·  {file_name}"
         if self.module_folder:
-            return f"Modulo: {self.module_name or self.module_folder.name}  ·  rules.txt"
+            return t("Modulo: {name}", name=self.module_name or self.module_folder.name) + "  ·  rules.txt"
         return "Seleziona una regola."
 
     # --------------------------------------------------------------
@@ -181,20 +182,22 @@ class RulesEditorDialog(tk.Toplevel):
             content = ""
             messagebox.showwarning(
                 "Regole AI",
-                f"Impossibile leggere il file rules. Dettaglio: {exc}",
+                t("Impossibile leggere il file rules. Dettaglio: {e}", e=exc),
                 parent=self,
             )
         self.text.delete("1.0", "end")
         self.text.insert("1.0", content or "")
         self.text.edit_reset()
+        # altrimenti l'evento del testo appena caricato segnava "Modifiche non salvate"
+        self.text.edit_modified(False)
         self._dirty = False
-        self.status_var.set("— Nessuna modifica —")
+        self.status_var.set(t("— Nessuna modifica —"))
 
     def _on_modified(self, _event=None) -> None:
         try:
             if self.text.edit_modified():
-                self._dirty = True
-                self.status_var.set("⚠  Modifiche non salvate")
+                self._dirty = True  # la rilettura del file azzera il segno prima che l'evento arrivi
+                self.status_var.set("⚠  " + t("Modifiche non salvate"))
                 self.text.edit_modified(False)
         except Exception:  # noqa: BLE001
             pass
@@ -233,12 +236,12 @@ class RulesEditorDialog(tk.Toplevel):
             LOG.error("Salvataggio rules fallito: %s", exc)
             messagebox.showerror(
                 "Errore salvataggio regole",
-                f"Impossibile salvare il file rules.\n\nDettaglio: {exc}",
+                t("Impossibile salvare il file rules.\n\nDettaglio: {e}", e=exc),
                 parent=self,
             )
             return
         self._dirty = False
-        self.status_var.set("✓  Salvato — " + self._now_iso())
+        self.status_var.set("✓  " + t("Salvato — {ts}", ts=self._now_iso()))
         messagebox.showinfo("Regole AI", "Regole salvate correttamente.", parent=self)
 
     @staticmethod

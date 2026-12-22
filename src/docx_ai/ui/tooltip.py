@@ -73,7 +73,7 @@ class Tooltip:
     def _on_motion(self, evt=None):
         if self._tip_window is not None and evt is not None:
             try:
-                self._tip_window.geometry(f"+{evt.x_root + 14}+{evt.y_root + 14}")
+                self._place(self._tip_window, evt.x_root + 14, evt.y_root + 14)
             except Exception:  # noqa: BLE001
                 pass
 
@@ -105,18 +105,16 @@ class Tooltip:
                          wraplength=self.wrap_length, padx=6, pady=4)
         label.pack(ipadx=1)
         tw.update_idletasks()
-        w = tw.winfo_width()
-        h = tw.winfo_height()
-        sw = tw.winfo_screenwidth()
-        sh = tw.winfo_screenheight()
-        x2 = x
-        y2 = y
-        if x2 + w > sw - 10:
-            x2 = sw - w - 10
-        if y2 + h > sh - 10:
-            y2 = sh - h - 10
-        tw.geometry(f"+{x2}+{y2}")
+        self._place(tw, x, y)
         self._tip_window = tw
+
+    @staticmethod
+    def _place(tw: tk.Toplevel, x: int, y: int) -> None:
+        """Accanto al puntatore ma sempre dentro lo schermo (e mai sotto il puntatore)."""
+        w, h = tw.winfo_reqwidth(), tw.winfo_reqheight()
+        if y + h > tw.winfo_screenheight() - 10:
+            y = max(0, y - 28 - h)
+        tw.geometry(f"+{max(0, min(x, tw.winfo_screenwidth() - w - 10))}+{y}")
 
     def _destroy_tip(self):
         if self._tip_window is not None:
