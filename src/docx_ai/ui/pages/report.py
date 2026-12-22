@@ -51,8 +51,9 @@ class ReportPage(ctk.CTkFrame):
         b.pack(fill="both", expand=True)
         top = ctk.CTkFrame(b, fg_color="transparent")
         top.pack(fill="x")
-        label(top, t("Nuovo documento"), kind="h2").pack(side="left")
-        self.module_chip = Chip(top, "—", "info")
+        head = label(top, t("Nuovo documento"), kind="h2")
+        head.pack(side="left")
+        self.module_chip = Chip(top, "—", "info").shrink_in(top, head)
         self.module_chip.pack(side="left", padx=10)
 
         mrow = ctk.CTkFrame(b, fg_color="transparent")

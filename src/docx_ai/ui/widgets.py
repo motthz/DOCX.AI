@@ -122,6 +122,7 @@ def autowrap(lbl: ctk.CTkLabel, limit: Optional[int] = None) -> ctk.CTkLabel:
 
 
 class Chip(ctk.CTkLabel):
+    _refit: Any = None
     TONES = {
         "neutral": (C["surface_alt"], C["text_muted"]),
         "info":    (C["info_soft"], C["link"]),
@@ -138,6 +139,32 @@ class Chip(ctk.CTkLabel):
     def set(self, text: str, tone: str) -> None:
         bg, fg = self.TONES.get(tone, self.TONES["neutral"])
         self.configure(text=f" {text} ", fg_color=bg, text_color=fg)
+        self._full = text
+        if self._refit is not None:
+            self._refit()
+
+    def shrink_in(self, row: tk.Misc, *others: tk.Misc) -> "Chip":
+        """Accorcia il testo con "…" allo spazio lasciato da ``others`` nella riga: un nome lungo
+        veniva tagliato da entrambi i lati."""
+        self._full = self.cget("text").strip()
+
+        def fit(_e: Any = None) -> None:
+            zoom = self._apply_widget_scaling(1.0)
+            room = row.winfo_width() - sum(w.winfo_reqwidth() for w in others) - 24 * zoom
+            if room < 40:
+                return
+            inner = self._label
+            f = tkfont.Font(font=inner.cget("font"))
+            room -= f.measure("  ") + 2 * self._corner_radius * zoom + 4
+            shown = self._full
+            while len(shown) > 4 and f.measure(shown) > room:
+                shown = shown.rstrip("…")[:-1].rstrip() + "…"
+            if self.cget("text") != f" {shown} ":
+                self.configure(text=f" {shown} ")
+
+        row.bind("<Configure>", fit, add="+")
+        self._refit = fit
+        return self
 
 
 # ---------------------------------------------------------------- statistiche
