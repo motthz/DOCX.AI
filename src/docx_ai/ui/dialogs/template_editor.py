@@ -139,7 +139,7 @@ class _VisualEditor(Dialog):
         self.schema.setdefault("properties", {})
         self.schema.setdefault("required", [])
         self.dirty = False
-        self.undo_stack: List[Tuple[Dict[str, Any], Any]] = []
+        self.undo_stack: List[Tuple[Dict[str, Any], Any, bool]] = []
         self.selected: Optional[str] = None
         self.armed: Optional[Dict[str, Any]] = None
         self._tiles: Dict[str, ctk.CTkFrame] = {}
@@ -581,7 +581,7 @@ class _VisualEditor(Dialog):
 
     def snapshot(self) -> None:
         self.flush_props()
-        self.undo_stack.append((copy.deepcopy(self.schema), self.doc_state()))
+        self.undo_stack.append((copy.deepcopy(self.schema), self.doc_state(), self.dirty))
         del self.undo_stack[:-30]
         self.undo_btn.configure(state="normal")
 
@@ -601,12 +601,12 @@ class _VisualEditor(Dialog):
         if not self.undo_stack:
             return
         self._props_apply = None
-        schema, state = self.undo_stack.pop()
+        schema, state, dirty = self.undo_stack.pop()
         self.schema = schema
         self.restore_doc_state(state)
         if self.selected not in self.schema.get("properties", {}):
             self.selected = None
-        self.dirty = True
+        self.dirty = dirty  # annullato tutto: niente "modifiche non salvate"
         if not self.undo_stack:
             self.undo_btn.configure(state="disabled")
         self.refresh()
@@ -1721,7 +1721,7 @@ class SheetEditor(_VisualEditor):
                 if rc:
                     placed[model.anchor.get(rc, rc)] = key
         for (r, c), d in model.cells.items():
-            if d.text and (r, c) not in placed:
+            if d.text and (r, c) not in placed and not self._will_be_blank(d.text):
                 self._draw_cell_text(d, ox, oy)
         for d in model.cells.values():
             x1, y1, x2, y2 = d.box
@@ -1743,6 +1743,21 @@ class SheetEditor(_VisualEditor):
                            fill="#ffffff" if on else "#1D4ED8", font=font("small_b"),
                            width=max(20, x2 - x1 - 10), tags=("pill", f"k:{key}"))
         cv.configure(scrollregion=(0, 0, W + 20, H + 20))
+
+    def _will_be_blank(self, text: str) -> bool:
+        """Segnaposto di un campo tolto o spostato: nel documento la cella resta vuota, e qui pure."""
+        m = tt.PLACEHOLDER_RE.fullmatch(str(text).strip())
+        if not m:
+            return False
+        spec = self.mapping.get(m.group(1))
+        if not isinstance(spec, dict) or not spec.get("cell"):
+            return True
+        rc = self._rc(str(spec["cell"]))
+        sheet = spec.get("sheet") or self.sheet
+        if rc is None or sheet not in self.wb.sheetnames:
+            return True
+        home = str(self.wb[sheet].cell(*rc).value or "")
+        return m.group(1) not in tt.PLACEHOLDER_RE.findall(home)
 
     def _font(self, spec: Tuple[str, int, bool, bool, bool, bool]):
         import tkinter.font as tkfont

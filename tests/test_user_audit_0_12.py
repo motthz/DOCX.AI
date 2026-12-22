@@ -49,6 +49,32 @@ class MemoryCleanupTests(unittest.TestCase):
         del keep
 
 
+class ExcelTemplateTests(TmpCase):
+    def test_every_placeholder_is_filled_or_blank_and_formulas_survive(self):
+        from openpyxl import Workbook, load_workbook
+
+        from docx_ai.exporters.xlsx_exporter import export_xlsx
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "F"
+        cells = {"A1": "Ditta: {{ditta}} del {{data}}", "B2": "{{cliente}}", "B9": "{{cliente}}",
+                 "B3": "{{tolto}}", "B4": "{{spostato}}", "B5": "{{importo}}", "B6": "=B5*2", "B7": "{{nota}}"}
+        for ref, text in cells.items():
+            ws[ref] = text
+        wb.save(self.tmp / "t.xlsx")
+        where = {"ditta": "A1", "data": "A1", "cliente": "B2", "spostato": "C4", "importo": "B5", "nota": "B7"}
+        mapping = {k: {"type": "cell", "sheet": "F", "cell": c} for k, c in where.items()}
+        export_xlsx(self.tmp / "t.xlsx", self.tmp / "o.xlsx", mapping,
+                    {"ditta": "Alfa", "data": "05/10/2026", "cliente": "Rossi", "tolto": "X",
+                     "spostato": "Y", "importo": 12.5, "nota": "=1+1"})
+        out = load_workbook(self.tmp / "o.xlsx")["F"]
+        got = {ref: out[ref].value for ref in (*cells, "C4")}
+        self.assertEqual(got, {"A1": "Ditta: Alfa del 05/10/2026", "B2": "Rossi", "B9": "Rossi", "B3": None,
+                               "B4": None, "C4": "Y", "B5": 12.5, "B6": "=B5*2", "B7": "=1+1"})
+        self.assertEqual(out["B7"].data_type, "s")
+
+
 class EnglishTests(TmpCase):
     def test_audit_report_and_errors_follow_language(self):
         from docx_ai.docintelligence.audit_checks import run_checks

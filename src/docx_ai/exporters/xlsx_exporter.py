@@ -19,7 +19,7 @@ def export_xlsx(
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(template_path, output_path)
-    wb = load_workbook_safe(output_path)
+    wb = load_workbook_safe(output_path, formulas=True)
     applied = apply_mapping(wb, mapping, values)
     wb.save(str(output_path))
     wb.close()
