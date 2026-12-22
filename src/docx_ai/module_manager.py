@@ -520,7 +520,7 @@ class ModuleManager:
         old_name = m.get("name", mod.name)
         used = {x.name for x in self.list_modules()}
         n = 1
-        while (new_name := f"{old_name} (copia{'' if n == 1 else f' {n}'})") in used:
+        while (new_name := f"{old_name} ({t('copia')}{'' if n == 1 else f' {n}'})") in used:
             n += 1
         m["name"] = new_name
         m["slug"] = candidate

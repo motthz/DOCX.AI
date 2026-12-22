@@ -33,6 +33,7 @@ from ..docintelligence import (
 from ..module_manager import LoadedModule, ModuleManager
 from ..llm import field_semantics as fs
 from ..numformat import enum_label, format_number, parse_number, shown_day, stored_day
+from .design import col
 from .i18n import current_language, shown_hint, t
 from .theme import COLORS, FONTS, RoundedCard, ModernTheme, apply_theme, center_window, dialog_keys, px
 
@@ -408,8 +409,8 @@ class DocumentCreationDialog(_ToolWindow):
             self.preview_text.insert("1.0", gen.body_markdown)
             # Highlight [DA DEFINIRE]
             try:
-                self.preview_text.tag_configure("missing", background="#fff3cd",
-                                                foreground="#856404")
+                self.preview_text.tag_configure("missing", background=col("warning_soft"),
+                                                foreground=col("warning"))
                 idx = "1.0"
                 while True:
                     idx = self.preview_text.search("[DA DEFINIRE]", idx, nocase=1,
@@ -683,7 +684,7 @@ class DocumentModificationDialog(_ToolWindow):
         except Exception:  # noqa: BLE001
             pass
         try:
-            self.orig_txt.tag_configure("hl", background="#fff59d", foreground="#2b2b2b")
+            self.orig_txt.tag_configure("hl", background=col("warning_soft"), foreground=col("warning"))
             self.orig_txt.tag_add("hl", "sel.first", "sel.last")
         except Exception:  # noqa: BLE001
             pass
@@ -809,8 +810,8 @@ class DocumentModificationDialog(_ToolWindow):
             # Diff
             self.diff_txt.delete("1.0", "end")
             try:
-                self.diff_txt.tag_configure("rem", background="#f8d7da", foreground="#721c24")
-                self.diff_txt.tag_configure("add", background="#d4edda", foreground="#155724")
+                self.diff_txt.tag_configure("rem", background=col("danger_soft"), foreground=col("danger"))
+                self.diff_txt.tag_configure("add", background=col("success_soft"), foreground=col("success"))
                 for kind, line in mod.diff_lines():
                     tag = "rem" if kind == "-" else "add"
                     prefix = "— " if kind == "-" else "+ "
@@ -1017,9 +1018,10 @@ class AuditDialog(_ToolWindow):
         sbtv = ttk.Scrollbar(tv_frame, orient="vertical", command=self.tv.yview)
         self.tv.configure(yscrollcommand=sbtv.set)
         sbtv.pack(side="right", fill="y")
-        for tag, color in (("CRITICO", "#f8d7da"), ("ALTO", "#ffe5b4"), ("MEDIO", "#fff3cd"),
-                           ("BASSO", "#d1ecf1"), ("OSSERVAZIONE", "#e2e3e5")):
-            self.tv.tag_configure(tag, background=color, foreground="#1e293b")  # leggibile anche col tema scuro
+        for tag, bg, fg in (("CRITICO", "danger_soft", "danger"), ("ALTO", "danger_soft", "text"),
+                            ("MEDIO", "warning_soft", "text"), ("BASSO", "info_soft", "text"),
+                            ("OSSERVAZIONE", "surface_alt", "text")):
+            self.tv.tag_configure(tag, background=col(bg), foreground=col(fg))
         self.details = self._mk_txt(det_frame)
         self.tv.bind("<<TreeviewSelect>>", self._on_select)
 
@@ -1443,7 +1445,7 @@ class SmartFillDialog(_ToolWindow):
                 if txt_srcs:
                     src_lbl = tk.Label(left,
                         text=t("Fonte: ") + " | ".join(txt_srcs[:3]),
-                        font=FONTS["body_sm"], fg="#155724", bg="#d4edda",
+                        font=FONTS["body_sm"], fg=col("success"), bg=col("success_soft"),
                         anchor="w", justify="left", wraplength=700, padx=6, pady=2)
                     src_lbl.pack(fill="x", pady=(2, 0))
             if has_conflict:
@@ -1452,7 +1454,7 @@ class SmartFillDialog(_ToolWindow):
                         alts = "  /  ".join(str(v) for v in c.values())
                         tk.Label(left,
                             text=t("Valori diversi nei documenti: {v}", v=alts),
-                            font=FONTS["body_sm"], fg="#721c24", bg="#f8d7da",
+                            font=FONTS["body_sm"], fg=col("danger"), bg=col("danger_soft"),
                             anchor="w", justify="left", wraplength=700,
                             padx=6, pady=2).pack(fill="x", pady=(2, 0))
             # Right: editor entry

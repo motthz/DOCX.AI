@@ -91,6 +91,7 @@ il valore (passando il mouse sull'etichetta del campo la vedi scritta).
 - **Da verificare** (rosso): numeri, codici, date, importi o nomi che **non** compaiono
   nelle fonti, cioè probabili invenzioni dell'AI. Controllali sempre.
 - **Dedotto**: valore scelto da un elenco o sì/no, non verificabile parola per parola.
+- **Scritto da te**: valore corretto o aggiunto da te in revisione.
 - **Mancante**: campo vuoto. Se è obbligatorio (*), l'app te lo ricorda prima di generare il
   documento.
 

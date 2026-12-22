@@ -260,7 +260,7 @@ class MainWindow:
             self._status[key] = lbl
             ctk.CTkFrame(bar, width=1, height=14, fg_color=("#334155", "#334155")).pack(side="left")
         ctk.CTkLabel(bar, text=t("Offline · Locale · Privacy first"), font=font("caption"),
-                     text_color=("#64748b", "#64748b")).pack(side="right", padx=14)
+                     text_color=("#94a3b8", "#94a3b8")).pack(side="right", padx=14)
         self.on("reports", self.refresh_status)  # "Oggi" restava fermo dopo un'importazione o un'eliminazione
 
     def refresh_status(self) -> None:
