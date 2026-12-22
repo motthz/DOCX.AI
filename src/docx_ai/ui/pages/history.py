@@ -85,8 +85,15 @@ class HistoryPage(ctk.CTkFrame):
             self.tree.heading(c_, text=title, anchor=anchor)  # type: ignore[arg-type]
             self.tree.column(c_, anchor=anchor, stretch=(c_ == "desc"))
         vsb = ctk.CTkScrollbar(table.body, command=self.tree.yview)
-        self.tree.configure(yscrollcommand=vsb.set)
-        vsb.pack(side="right", fill="y")
+
+        def _scrolled(first: str, last: str) -> None:
+            vsb.set(first, last)
+            whole = float(first) <= 0.0 and float(last) >= 1.0
+            if whole and vsb.winfo_manager():  # barra solo quando c'e' da scorrere
+                vsb.pack_forget()
+            elif not whole and not vsb.winfo_manager():
+                vsb.pack(side="right", fill="y", before=self.tree)
+        self.tree.configure(yscrollcommand=_scrolled)
         self.tree.pack(fill="both", expand=True)
         self._style()
         self.tree.bind("<Double-1>", lambda e: self.open_selected(), add="+")

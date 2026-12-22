@@ -29,9 +29,11 @@ the parts to fill in are written as `{{field_name}}`, e.g. `Customer: {{customer
 - **New module** (sidebar or `Ctrl+N`): choose *From my own file*. Fields and mapping are
   created automatically. Set the **document type** (e.g. "meeting minutes", "purchase
   request"): the AI uses it as context.
-- **Template editor** (*Module* tab): drag fields straight onto the document pages. The form is
+- **Visual editor** (*Module* tab): drag fields straight onto the document pages. The form is
   shown **exactly as it is** when Microsoft Word or LibreOffice (free) is installed; otherwise a
   simplified view is used. Excel forms show the real column widths, colours, borders and merged cells.
+- **Field list (advanced)**: add, edit or delete fields in a table (double-click to edit).
+  **Excel cells (advanced)**: choose the cell each field is written to.
 - **Reference documents**: price lists, procedures, contracts, manuals (PDF and scans too)
   used by the AI as instructions and context, never as facts of the current document.
 - **Module AI rules**: permanent instructions the AI reads but cannot change.
@@ -57,7 +59,8 @@ The review shows **the sources on the left** and **the fields on the right**:
 - **Found in the sources**: the value appears in your text or the documents.
 - **To check** (red): numbers, codes, dates, amounts or names **not** found in the
   sources — likely invented by the AI. Always check them.
-- **Inferred**: chosen from a list or yes/no. **Missing**: empty or `NON_SPECIFICATO`.
+- **Inferred**: chosen from a list or yes/no. **Missing**: empty field; if it is
+  required (*), the app reminds you before generating the document.
 
 **Improve text** rewrites long texts clearly without adding facts (and writes an empty
 field from the information provided); added or lost codes, numbers, dates or names are reported. Drafts are **saved
@@ -84,8 +87,8 @@ other documents, extract text from scans (Windows OCR), AI rules. Originals are 
 
 ## 7. Settings
 
-- **Appearance**: light, dark or *like Windows* theme; language; **text size** (80–160%).
-- **Artificial intelligence**: profile, **GPU acceleration** (Vulkan), preload, turn off
+- **Appearance**: light, dark or *like Windows* theme; language; **text size** (80–160%, depending on the space on screen).
+- **Artificial intelligence**: profile (*Light*, *Balanced* recommended, *Fastest*), **GPU acceleration** (Vulkan), preload, turn off
   when idle, CPU threads, context, **semantic search**, source check.
 - **Data and backup**: data folder (also **on the network**), **backup**, **restore**,
   automatic backup.
@@ -113,7 +116,7 @@ other documents, extract text from scans (Windows OCR), AI rules. Originals are 
 ## 9. FAQ
 
 **Does it work with my forms?** Yes, with any DOCX or XLSX: mark the parts to fill in
-with `{{field_name}}` (or use the template editor).
+with `{{field_name}}` (or use the visual editor).
 
 **Does the AI invent data?** Built-in rules forbid it and the *source check* highlights
 in red the values not found in the sources. Smaller models make more mistakes: with at least 8 GB of RAM (or a dedicated graphics card) install **Qwen3 4B Instruct** (Settings → AI components); the app automatically uses the most accurate installed model that fits in free memory.

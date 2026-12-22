@@ -240,8 +240,7 @@ def export_pdf(
     pieces = []
     if report_id:
         pieces.append(f"ID: {escape(report_id)}")
-    pieces.append(t("Generato: {ts}", ts=time.strftime(
-        "%m/%d/%Y %H:%M" if current_language() == "en-US" else "%d/%m/%Y %H:%M")))
+    pieces.append(t("Generato: {ts}", ts=time.strftime("%d/%m/%Y %H:%M")))
     pieces.append("DOCX.AI")
     story.append(Paragraph(" &nbsp;|&nbsp; ".join(pieces), meta_style))
     story.append(Spacer(1, 0.3 * cm))

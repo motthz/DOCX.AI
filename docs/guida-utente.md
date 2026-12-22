@@ -34,11 +34,13 @@ i punti da compilare sono scritti come `{{nome_campo}}`, per esempio
 - **Nuovo modulo** (barra laterale o `Ctrl+N`): scegli *Da un mio file* e seleziona il
   DOCX/XLSX. Campi e mappatura vengono creati da soli. Indica il **tipo di documento**
   (es. "verbale di riunione", "richiesta d'acquisto"): l'AI lo usa per capire il contesto.
-- **Editor template** (scheda *Modulo*): trascina i campi direttamente sulle pagine del
-  documento, senza aprire Word né scrivere JSON. Il modulo è mostrato **esattamente com'è**
+- **Editor visuale** (scheda *Modulo*): trascina i campi direttamente sulle pagine del
+  documento, senza aprire Word. Il modulo è mostrato **esattamente com'è**
   (caratteri, tabelle, immagini, intestazioni, margini) se sul PC c'è Microsoft Word o
   LibreOffice (gratuito); senza, l'editor usa una vista semplificata. I moduli Excel
   mostrano il foglio con larghezze, colori, bordi e celle unite reali.
+- **Elenco campi (avanzato)**: aggiungi, modifica o togli i campi da una tabella (doppio clic
+  per modificare). **Celle Excel (avanzato)**: scegli in quale cella finisce ogni campo.
 
   ![Editor del template](img/editor-template.png)
 
@@ -89,7 +91,8 @@ il valore (passando il mouse sull'etichetta del campo la vedi scritta).
 - **Da verificare** (rosso): numeri, codici, date, importi o nomi che **non** compaiono
   nelle fonti, cioè probabili invenzioni dell'AI. Controllali sempre.
 - **Dedotto**: valore scelto da un elenco o sì/no, non verificabile parola per parola.
-- **Mancante**: campo vuoto o `NON_SPECIFICATO`.
+- **Mancante**: campo vuoto. Se è obbligatorio (*), l'app te lo ricorda prima di generare il
+  documento.
 
 Sui testi lunghi **Migliora testo** riscrive la frase in forma chiara e professionale
 senza aggiungere fatti (puoi annullare); se il campo è vuoto lo scrive partendo dalle
@@ -136,7 +139,7 @@ mostra cosa cambia rispetto alla versione attuale e permette di ripristinarla.
 | Audit documenti | Date impossibili tra documenti collegati (ordine → intervento → collaudo, apertura → chiusura), documenti citati ma assenti, revisioni diverse da quella presente, tarature e offerte scadute, codici incoerenti, firme e responsabili mancanti |
 | Compila da documenti | Compila un modulo leggendo altri documenti, tabelle e scansioni |
 | Testo da scansione (OCR) | Estrae il testo da foto e PDF scansionati con l'OCR di Windows; **Lettura avanzata** per la scrittura a mano, anche in corsivo (modello facoltativo da *Componenti AI*, più lento) |
-| Regole AI | Istruzioni permanenti per funzione o per modulo |
+| Regole AI | Istruzioni permanenti generali o per modulo |
 
 Gli originali non vengono mai modificati: ogni risultato è una nuova versione.
 
@@ -145,12 +148,12 @@ Gli originali non vengono mai modificati: ogni risultato è una nuova versione.
 ![Impostazioni](img/impostazioni.png)
 
 - **Aspetto**: tema chiaro, scuro o *come Windows*; lingua (italiano/inglese);
-  **dimensione del testo** (80–160%).
+  **dimensione del testo** (80–160%, secondo lo spazio sullo schermo).
 
   ![Tema scuro](img/home-scuro.png)
 
-- **Intelligenza artificiale**: profilo (*compatibility* per PC lenti, *balanced*
-  consigliato, *fastest*), **accelerazione GPU** (schede con driver Vulkan),
+- **Intelligenza artificiale**: profilo (*Leggero* per PC con poca RAM,
+  *Equilibrato* consigliato, *Più veloce*), **accelerazione GPU** (schede con driver Vulkan),
   precaricamento, spegnimento dopo inattività, thread CPU, contesto, **ricerca semantica**
   nei documenti, controllo delle fonti.
 - **Dati e backup**: cartella dati (anche **di rete**, con blocco contro l'uso
@@ -183,7 +186,7 @@ Gli originali non vengono mai modificati: ogni risultato è una nuova versione.
 ## 9. Domande frequenti
 
 **Funziona con i miei moduli?** Sì, con qualsiasi DOCX o XLSX: basta indicare i punti da
-compilare con `{{nome_campo}}` (o usare l'editor template). Con descrizioni dei campi e
+compilare con `{{nome_campo}}` (o usare l'editor visuale). Con descrizioni dei campi e
 tipo di documento l'AI è più precisa.
 
 **L'AI inventa dei dati?** Le regole interne le vietano di inventare date, nomi, codici,
@@ -206,7 +209,7 @@ automaticamente il modello più preciso installato che entra nella memoria liber
 il modulo compilato impaginato da Word (note di revisione e foto in coda). Senza, l'app
 crea un PDF riassuntivo con i dati.
 
-**L'AI è lenta.** Usa il profilo *compatibility*, attiva la GPU se disponibile, chiudi i
+**L'AI è lenta.** Usa il profilo *Leggero*, attiva la GPU se disponibile, chiudi i
 programmi che occupano RAM.
 
 **Dove sono i miei dati?** In `%LOCALAPPDATA%\DOCX.AI` (o nella cartella scelta in
