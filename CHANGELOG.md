@@ -28,6 +28,8 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
 - **Riepilogo Excel** dei documenti con date leggibili e nella lingua scelta.
 - **Nuovo modulo**: propone un nome libero se ce n'è già uno uguale; nelle celle Excel avvisa se due
   campi scrivono nella stessa cella.
+- **Moduli Excel**: un campo ripetuto in più celle o scritto dentro una frase viene compilato, uno tolto
+  o spostato non lascia più "{{campo}}" nel documento e le formule del modello restano formule.
 - **Importazione da tabella**: colonne con lo stesso titolo, testi su più righe e importi con simboli.
 - **Modifica documenti con AI**: formattazione e tabelle restano al loro posto; i documenti lunghi non
   perdono più la parte finale.

@@ -181,6 +181,7 @@ class ReviewDialog(Dialog):
             var = ctk.StringVar(value=enum_label(value))
             w = ctk.CTkComboBox(holder, values=[enum_label(v) for v in vals], variable=var, state="readonly", height=32,
                                 command=lambda v: self._changed())
+            w._entry.bind("<Button-1>", lambda e, cb=w: cb._clicked())  # si apriva solo dalla freccetta
             w.pack(fill="x")
             self.widgets[key] = ("enum", var)
         elif typ == "boolean":
