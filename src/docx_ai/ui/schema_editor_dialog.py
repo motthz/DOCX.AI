@@ -160,7 +160,7 @@ class SchemaEditorDialog:
         for c, label, w in (("field", t("Campo"), 260), ("type", t("Tipo"), 150),
                             ("required", t("Obbl."), 60), ("description", t("Descrizione"), 420)):
             tv.heading(c, text=label, anchor="w")
-            tv.column(c, width=w, anchor="w")
+            tv.column(c, width=px(self.top, w), anchor="w")
         vsb = ttk.Scrollbar(frame, orient="vertical", command=tv.yview)
         tv.configure(yscrollcommand=vsb.set)
         tv.pack(side="left", fill="both", expand=True)
