@@ -100,9 +100,10 @@ class Tooltip:
             tw.tk.call("tk", "scaling", tw.winfo_fpixels("1i") / 72.0)
         except Exception:  # noqa: BLE001
             pass
-        label = tk.Label(tw, text=text, justify=self.justify,
+        from .design import tk_font, user_scale
+        label = tk.Label(tw, text=text, justify=self.justify, font=tk_font("Segoe UI", 9),
                          bg=self.bg, fg=self.fg, relief="solid", borderwidth=1,
-                         wraplength=self.wrap_length, padx=6, pady=4)
+                         wraplength=round(self.wrap_length * user_scale()), padx=6, pady=4)
         label.pack(ipadx=1)
         tw.update_idletasks()
         self._place(tw, x, y)
@@ -130,7 +131,7 @@ def bind(widget: tk.Misc, text, *, delay: int = 450) -> None:
     state: dict = {"after": None, "tip": None}
 
     def _show() -> None:
-        from .design import col
+        from .design import col, tk_font, user_scale
         msg = text() if callable(text) else text
         if not msg:
             return
@@ -139,8 +140,8 @@ def bind(widget: tk.Misc, text, *, delay: int = 450) -> None:
         tip.attributes("-topmost", True)
         x = widget.winfo_rootx() + 8
         y = widget.winfo_rooty() + widget.winfo_height() + 6
-        tk.Label(tip, text=msg, justify="left", wraplength=360, bg=col("text"), fg=col("surface"),
-                 font=("Segoe UI", 9), padx=10, pady=6).pack()
+        tk.Label(tip, text=msg, justify="left", wraplength=round(360 * user_scale()), bg=col("text"), fg=col("surface"),
+                 font=tk_font("Segoe UI", 9), padx=10, pady=6).pack()
         tip.update_idletasks()
         sw = widget.winfo_screenwidth()
         x = min(x, sw - tip.winfo_reqwidth() - 8)

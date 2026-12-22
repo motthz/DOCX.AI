@@ -22,7 +22,7 @@ from ...llm.grounding import FieldCheck, GroundingChecker, summarize
 from ...llm.quality_scorer import score as quality_score
 from ...module_manager import LoadedModule
 from ...numformat import enum_label, format_number, parse_day, parse_number, shown_day, stored_day
-from ..design import C, col, font
+from ..design import C, col, font, tk_font
 from ..i18n import current_language, shown_hint, t
 from ..widgets import Chip, FitScroll, button, label
 from .base import Dialog
@@ -83,7 +83,7 @@ class ReviewDialog(Dialog):
         label(left, t("Clicca un campo a destra per evidenziarne il valore qui."), kind="caption",
               muted=True).pack(anchor="w", padx=14)
         self.src = tk.Text(left, wrap="word", relief="flat", bd=0, padx=12, pady=10,
-                           font=("Segoe UI", 10), bg=col("surface"), fg=col("text"),
+                           font=tk_font("Segoe UI", 10), bg=col("surface"), fg=col("text"),
                            insertbackground=col("text"), highlightthickness=0)
         self.src.pack(fill="both", expand=True, padx=2, pady=(6, 2))
         srcs = sources or [description]
@@ -92,7 +92,7 @@ class ReviewDialog(Dialog):
         for i, s in enumerate(srcs[1:], 1):
             self.src.insert("end", "\n" + t("DOCUMENTO DI RIFERIMENTO {n}", n=i) + "\n", "h")
             self.src.insert("end", s[:6000] + ("…" if len(s) > 6000 else "") + "\n")
-        self.src.tag_configure("h", font=("Segoe UI", 9, "bold"), foreground=col("text_muted"))
+        self.src.tag_configure("h", font=tk_font("Segoe UI", 9, "bold"), foreground=col("text_muted"))
         self.src.tag_configure("hit", background=col("warning_soft"), foreground=col("text"))
         self.src.configure(state="disabled")
 

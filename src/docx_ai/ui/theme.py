@@ -1388,9 +1388,10 @@ class Tooltip:
                 pass
             tip.configure(bg=self._bg)
             lab = tk.Label(tip, text=self.text, justify="left",
-                           bg=self._bg, fg=self._fg, font=self._font,
+                           bg=self._bg, fg=self._fg,
+                           font=(self._font[0], max(7, round(self._font[1] * _font_scale)), *self._font[2:]),
                            padx=8, pady=4, bd=0,
-                           wraplength=self._wraplength,
+                           wraplength=round(self._wraplength * _font_scale),
                            highlightthickness=1,
                            highlightbackground="#e8d95a")
             lab.pack()

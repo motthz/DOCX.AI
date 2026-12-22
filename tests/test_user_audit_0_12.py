@@ -273,6 +273,19 @@ class WindowTests(unittest.TestCase):
         self._pump(0.4)
         guard.cancel()
 
+    def test_text_size_reaches_plain_tk_text(self):
+        """Al 130% le fonti della revisione, la guida e i suggerimenti restavano al 100%."""
+        import customtkinter as ctk
+        from docx_ai.ui import design
+        self.addCleanup(ctk.set_widget_scaling, design.user_scale())
+        ctk.set_widget_scaling(1.3)
+        self.assertEqual(design.tk_font("Segoe UI", 10, "bold"), ("Segoe UI", 13, "bold"))
+        self.assertEqual(design.canvas_font("body")[1], -round(design.TYPE_SCALE["body"][1] * 1.3))
+        for path in (ROOT / "src" / "docx_ai" / "ui" / "dialogs").glob("*.py"):
+            fixed = [r for r in path.read_text(encoding="utf-8").splitlines()
+                     if 'font=("' in r and "create_text" not in r]  # sul foglio Excel le righe sono fisse
+            self.assertEqual(fixed, [], path.name)
+
     def test_repeated_notice_is_shown_once(self):
         from docx_ai.ui.widgets import Toasts
         toasts = Toasts(self.root)

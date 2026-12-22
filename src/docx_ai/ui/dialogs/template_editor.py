@@ -31,7 +31,7 @@ import customtkinter as ctk
 from ... import template_tools as tt
 from ...parsers.docx_parser import _iter_all_paragraphs, _iter_block_items
 from ...template_tools import replace_span  # noqa: F401 - compatibilita' con chi lo importava da qui
-from ..design import C, col, font
+from ..design import C, canvas_font, col, font, tk_font, user_scale
 from ..dnd import DragController
 from ..i18n import t
 from ..icons import icon
@@ -672,7 +672,7 @@ class TemplateEditor(_VisualEditor):
         box.rowconfigure(0, weight=1)
         box.columnconfigure(0, weight=1)
         self.text = tk.Text(box, wrap="word", relief="flat", bd=0, padx=36, pady=28, cursor="arrow",
-                            font=("Calibri", 12), bg=col("surface"), fg=col("text"), highlightthickness=1,
+                            font=tk_font("Calibri", 12), bg=col("surface"), fg=col("text"), highlightthickness=1,
                             highlightbackground=col("border"), insertbackground=col("primary"),
                             insertwidth=3, spacing1=2, spacing3=4, selectbackground=col("selection"),
                             selectforeground=col("text"), inactiveselectbackground=col("selection"))
@@ -682,15 +682,15 @@ class TemplateEditor(_VisualEditor):
         self.text.configure(yscrollcommand=sb.set)
         tx = self.text
         tx.tag_configure("ph", background=col("primary_soft"), foreground=col("link"), relief="raised",
-                         borderwidth=1, font=("Calibri", 12, "bold"))
+                         borderwidth=1, font=tk_font("Calibri", 12, "bold"))
         tx.tag_configure("ph_sel", background=col("primary"), foreground="#ffffff")
         tx.tag_configure("brace", elide=True)
-        tx.tag_configure("h1", font=("Calibri", 18, "bold"), spacing1=10, spacing3=6)
-        tx.tag_configure("h2", font=("Calibri", 15, "bold"), spacing1=8, spacing3=4)
+        tx.tag_configure("h1", font=tk_font("Calibri", 18, "bold"), spacing1=10, spacing3=6)
+        tx.tag_configure("h2", font=tk_font("Calibri", 15, "bold"), spacing1=8, spacing3=4)
         tx.tag_configure("cell", lmargin1=8, lmargin2=8)
-        tx.tag_configure("f_b", font=("Calibri", 12, "bold"))
-        tx.tag_configure("f_i", font=("Calibri", 12, "italic"))
-        tx.tag_configure("f_bi", font=("Calibri", 12, "bold italic"))
+        tx.tag_configure("f_b", font=tk_font("Calibri", 12, "bold"))
+        tx.tag_configure("f_i", font=tk_font("Calibri", 12, "italic"))
+        tx.tag_configure("f_bi", font=tk_font("Calibri", 12, "bold italic"))
         tx.tag_configure("u", underline=True)
         tx.tag_configure("al_center", justify="center")
         tx.tag_configure("al_right", justify="right")
@@ -698,7 +698,7 @@ class TemplateEditor(_VisualEditor):
         tx.tag_configure("sep", foreground=col("border"))
         tx.tag_configure("empty", foreground=col("text_faint"), background=col("surface_alt"))
         tx.tag_configure("blank", foreground=col("text_faint"))
-        tx.tag_configure("append", foreground=col("text_faint"), font=("Calibri", 11, "italic"),
+        tx.tag_configure("append", foreground=col("text_faint"), font=tk_font("Calibri", 11, "italic"),
                          justify="center", spacing1=18)
         tx.tag_configure("drop", background=col("success_soft"), foreground=col("success"), relief="solid",
                          borderwidth=1)
@@ -1283,7 +1283,7 @@ class PageTemplateEditor(TemplateEditor):
             max_w = max(max_w, x + w + self.GAP)
         if not self._preview():
             cv.create_text(width // 2, y + 4, anchor="n", tags=("append",), fill=col("text_faint"),
-                           font=font("small"),
+                           font=canvas_font("small", cv),
                            text="＋  " + t("Rilascia qui per aggiungere una nuova riga in fondo"))
             y += 40
         cv.configure(scrollregion=(0, 0, max(max_w, width), y))
@@ -1300,13 +1300,14 @@ class PageTemplateEditor(TemplateEditor):
         cv.delete("busy")
         if not self.pages:
             cv.create_text(max(cv.winfo_width(), 400) // 2, 80, tags=("busy",), fill=col("text_muted"),
-                           font=font("body"), text=t("Impaginazione del modulo in corso…"))
+                           font=canvas_font("body", cv), text=t("Impaginazione del modulo in corso…"))
             return
         x = cv.canvasx(cv.winfo_width() // 2)
         y = cv.canvasy(14)
-        cv.create_rectangle(x - 150, y, x + 150, y + 30, fill=col("info_soft"), outline=col("border"),
+        half, high = round(150 * user_scale()), round(30 * user_scale())
+        cv.create_rectangle(x - half, y, x + half, y + high, fill=col("info_soft"), outline=col("border"),
                             tags=("busy",))
-        cv.create_text(x, y + 15, tags=("busy",), fill=col("link"), font=font("small_b"),
+        cv.create_text(x, y + high // 2, tags=("busy",), fill=col("link"), font=canvas_font("small_b", cv),
                        text=t("Aggiornamento della pagina…"))
 
     def _render_failed(self, err: str) -> None:
@@ -1322,7 +1323,7 @@ class PageTemplateEditor(TemplateEditor):
         cv.delete("all")
         self.pages = []
         w = max(cv.winfo_width(), 400)
-        cv.create_text(w // 2, 70, width=w - 80, fill=col("text"), font=font("body"), justify="center",
+        cv.create_text(w // 2, 70, width=w - 80, fill=col("text"), font=canvas_font("body", cv), justify="center",
                        text=t("Non è stato possibile impaginare il modulo con {e}.", e=_engine_name())
                        + "\n" + _short(err, 300))
         frame = ctk.CTkFrame(cv, fg_color="transparent")
