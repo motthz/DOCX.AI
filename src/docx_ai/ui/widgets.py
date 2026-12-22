@@ -456,6 +456,10 @@ def elide(lbl: ctk.CTkLabel, text: str) -> ctk.CTkLabel:
             shown = text[:lo].rstrip() + "…"
         if inner.cget("text") != shown:
             inner.configure(text=shown)
+        # l'etichetta occupa qualche pixel piu' del testo misurato (cresce con lo zoom)
+        while shown.endswith("…") and len(shown) > 4 and inner.winfo_reqwidth() > w:
+            shown = shown[:-2].rstrip() + "…"
+            inner.configure(text=shown)
 
     def on_configure(_e: Any) -> None:
         if state["job"] is None:
