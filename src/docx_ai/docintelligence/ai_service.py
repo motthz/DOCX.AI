@@ -36,7 +36,7 @@ from ..module_manager import LoadedModule
 from .document_retriever import RetrievedChunk
 from .rules_manager import RulesManager
 from .source_tracker import SourceRef
-from ..ui.i18n import t
+from ..ui.i18n import shown_decimal, t
 
 
 LOG = logging.getLogger(__name__)
@@ -418,12 +418,12 @@ class AIService:
         if not fits:
             self.ram_warning = t("RAM libera {gb} GB: l'AI potrebbe essere lenta. Chiudi "
                                   "altri programmi o usa il profilo «Leggero».",
-                                  gb=hw.ram_available_gb)
+                                  gb=shown_decimal(hw.ram_available_gb))
             LOG.warning(self.ram_warning)
             return cands
         if fits[0][0] != cands[0][0]:
             self.ram_warning = t("RAM libera {gb} GB insufficiente per {modello}: uso {altro}.",
-                                  gb=hw.ram_available_gb,
+                                  gb=shown_decimal(hw.ram_available_gb),
                                  modello=cands[0][0].name, altro=fits[0][0].name)
             LOG.warning(self.ram_warning)
         elif fits[0] != cands[0]:

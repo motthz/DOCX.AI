@@ -19,7 +19,7 @@ except Exception:  # noqa: BLE001
     ttk = None  # type: ignore
 
 from ..numformat import enum_label
-from .i18n import t
+from .i18n import shown_hint, t
 from .theme import COLORS, apply_theme, center_window, dialog_keys, px
 
 ALLOWED_TYPES = ("string", "integer", "number", "boolean", "array<string>", "enum")
@@ -188,7 +188,7 @@ class SchemaEditorDialog:
         return typ if typ in ALLOWED_TYPES else "string"
 
     def _row_values(self, name: str, spec: Dict[str, Any], required: bool) -> tuple:
-        desc = spec.get("description", self._descriptions.get(name, ""))
+        desc = shown_hint(spec.get("description", self._descriptions.get(name, "")))
         if isinstance(spec.get("enum"), list):
             desc = (desc + "  " if desc else "") + "[" + ", ".join(enum_label(v) for v in spec["enum"]) + "]"
         return (name, t(TYPE_LABELS[self._type_str(spec)]), "✓" if required else "", desc)

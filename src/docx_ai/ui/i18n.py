@@ -72,6 +72,11 @@ def t(text: str, **fmt: Any) -> str:
     return out.format(**fmt) if fmt else out
 
 
+def shown_decimal(value: Any) -> str:
+    """Numero con la virgola in italiano e il punto in inglese."""
+    return str(value) if _lang == "en-US" else str(value).replace(".", ",")
+
+
 # ---------------------------------------------------------------- legacy Tk
 _installed = False
 _TEXT_KEYS = ("text", "-text", "title", "-title", "label", "-label")

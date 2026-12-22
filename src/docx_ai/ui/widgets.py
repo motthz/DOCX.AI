@@ -11,7 +11,7 @@ import customtkinter as ctk
 
 from .design import C, GAP, PAD, RADIUS, col, font
 from .icons import icon
-from .i18n import t
+from .i18n import shown_decimal, t
 
 # ---------------------------------------------------------------- pulsanti
 _BTN = {
@@ -81,7 +81,8 @@ def label(parent, text: str = "", *, kind: str = "body", muted: bool = False, **
 
 def hw_summary(hw: Any) -> str:
     """Riga "RAM · CPU · GPU" nella lingua dell'interfaccia."""
-    return t("RAM {a} GB libera su {b} GB · CPU {c} core · GPU: {g}", a=hw.ram_available_gb, b=hw.ram_total_gb,
+    return t("RAM {a} GB libera su {b} GB · CPU {c} core · GPU: {g}", a=shown_decimal(hw.ram_available_gb),
+             b=shown_decimal(hw.ram_total_gb),
              c=hw.cpu_cores, g=(", ".join(hw.gpus) or t("nessuna rilevata")) + (" (Vulkan)" if hw.vulkan else ""))
 
 

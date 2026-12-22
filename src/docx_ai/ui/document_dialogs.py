@@ -313,21 +313,21 @@ class DocumentCreationDialog(_ToolWindow):
         nb.add(self.tab_fonti, text=" Fonti usate ")
         nb.add(self.tab_segnalazioni, text=" Segnalazioni ")
 
-        self.preview_text = tk.Text(self.tab_anteprima, height=5,
+        self.preview_text = tk.Text(self.tab_anteprima, height=3,
                                     **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(self.tab_anteprima, orient="vertical", command=self.preview_text.yview)
         self.preview_text.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
         self.preview_text.pack(side="left", fill="both", expand=True)
 
-        self.fonti_text = tk.Text(self.tab_fonti, height=5,
+        self.fonti_text = tk.Text(self.tab_fonti, height=3,
                                   **ModernTheme.text_widget_kwargs(multiline=True))
         sb2 = ttk.Scrollbar(self.tab_fonti, orient="vertical", command=self.fonti_text.yview)
         self.fonti_text.configure(yscrollcommand=sb2.set)
         sb2.pack(side="right", fill="y")
         self.fonti_text.pack(side="left", fill="both", expand=True)
 
-        self.segnalazioni_text = tk.Text(self.tab_segnalazioni, height=5,
+        self.segnalazioni_text = tk.Text(self.tab_segnalazioni, height=3,
                                          **ModernTheme.text_widget_kwargs(multiline=True))
         sb3 = ttk.Scrollbar(self.tab_segnalazioni, orient="vertical", command=self.segnalazioni_text.yview)
         self.segnalazioni_text.configure(yscrollcommand=sb3.set)
@@ -501,7 +501,7 @@ class DocumentModificationDialog(_ToolWindow):
         self._callig_handwriting_fonts: List[str] = []
 
         self.source_var = tk.StringVar()
-        self.req_template_var = tk.StringVar(value=t("— Template richieste —"))
+        self.req_template_var = tk.StringVar(value=t("— Scegli una modifica frequente —"))
         self.callig_enable_var = tk.BooleanVar(value=False)
         self.callig_font_var = tk.StringVar(value="")
         self._discover_calligraphic_fonts()
@@ -545,19 +545,19 @@ class DocumentModificationDialog(_ToolWindow):
         self.load_badge_lbl = tk.Label(inf, text="",
                                        bg=COLORS["card_bg"], fg=COLORS["muted"],
                                        font=("Segoe UI", 9, "bold"))
-        self.load_badge_lbl.pack(fill="x", pady=(4, 0), anchor="w")
+        self._source_row = r1
 
-        tk.Label(inf, text="Richiesta/e di modifica (una per riga):",
+        tk.Label(inf, text="Modifiche da fare (una per riga):",
                  font=FONTS["body_bold"], fg=COLORS["text"],
                  bg=COLORS["card_bg"], anchor="w").pack(fill="x", pady=(10, 2))
         # Template richieste (suggerimenti veloci per scansioni)
         rtpl_row = tk.Frame(inf, bg=COLORS["card_bg"])
         rtpl_row.pack(fill="x", pady=(0, 4))
-        ttk.Label(rtpl_row, text="💡  Template:",
+        ttk.Label(rtpl_row, text="💡  Suggerimenti:",
                   background=COLORS["card_bg"], foreground=COLORS["muted"],
                   ).pack(side="left")
         tpl_values = [
-            t("— Template richieste —"),
+            t("— Scegli una modifica frequente —"),
             t("Rimuovi questa scritta a mano: <INSERISCI TESTO>"),
             t("Aggiungi scritta (stesso stile calligrafico): <INSERISCI TESTO>"),
             t("Riscrivi come testo formattato, rimuovendo note scritte a mano"),
@@ -570,7 +570,7 @@ class DocumentModificationDialog(_ToolWindow):
             state="readonly", width=54,
         )
         self.req_template_cmb.pack(side="left", fill="x", expand=True, padx=(8, 8))
-        ttk.Button(rtpl_row, text="Appendi a richieste",
+        ttk.Button(rtpl_row, text="Aggiungi",
                    style="Secondary.TButton",
                    command=self._on_append_req_template,
                    ).pack(side="right")
@@ -604,12 +604,12 @@ class DocumentModificationDialog(_ToolWindow):
         orig_wrap.pack(fill="both", expand=True, padx=6, pady=6)
         self.orig_txt = self._make_text(orig_wrap)
         ttk.Button(orig_btn_bar,
-                   text="➕  Aggiungi selezione a richieste di modifica",
+                   text="➕  Aggiungi selezione alle modifiche",
                    style="Secondary.TButton",
                    command=self._on_add_orig_selection_to_reqs,
                    ).pack(side="right")
         tk.Label(orig_btn_bar,
-                 text="Seleziona una porzione di testo sopra, quindi clicca il pulsante per aggiungerla automaticamente alle richieste.",
+                 text="Vuoi cambiare un punto preciso? Selezionalo qui sopra e aggiungilo.",
                  bg=COLORS["card_bg"], fg=COLORS["muted"], justify="left", anchor="w", wraplength=420,
                  font=FONTS["body_sm"]).pack(side="left", fill="x", expand=True)
 
@@ -709,7 +709,7 @@ class DocumentModificationDialog(_ToolWindow):
 
     @staticmethod
     def _make_text(parent) -> tk.Text:
-        t = tk.Text(parent, height=5, **ModernTheme.text_widget_kwargs(multiline=True))
+        t = tk.Text(parent, height=3, **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(parent, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
@@ -728,7 +728,7 @@ class DocumentModificationDialog(_ToolWindow):
         )
         if f:
             self.source_var.set(f)
-            self.load_badge_lbl.configure(text="", bg=COLORS["card_bg"], padx=0, pady=0)
+            self.load_badge_lbl.pack_forget()
             self._on_load()  # prima serviva anche "Carica": senza, si modificava il documento precedente
 
     def _on_load(self, then: Optional[Callable[[], None]] = None) -> None:
@@ -765,9 +765,10 @@ class DocumentModificationDialog(_ToolWindow):
             self.load_badge_lbl.configure(
                 text=("📷  [OCR applicato] Testo estratto da scansione/immagine — "
                       "controlla che non ci siano errori di battitura prima di modificare."),
-                fg=COLORS["success_800"], bg=COLORS["success_50"], padx=10, pady=6)
+                fg=COLORS["success_800"], bg=COLORS["success_50"], padx=10, pady=4)
+            self.load_badge_lbl.pack(fill="x", pady=(4, 0), anchor="w", after=self._source_row)
         else:
-            self.load_badge_lbl.configure(text="", bg=COLORS["card_bg"], padx=0, pady=0)
+            self.load_badge_lbl.pack_forget()
         self.orig_txt.delete("1.0", "end")
         self.orig_txt.insert("1.0", getattr(doc, "full_text", None) or t("(nessun testo estratto)"))
 
@@ -1044,7 +1045,7 @@ class AuditDialog(_ToolWindow):
 
     @staticmethod
     def _mk_txt(parent):
-        t = tk.Text(parent, height=5, **ModernTheme.text_widget_kwargs(multiline=True))
+        t = tk.Text(parent, height=3, **ModernTheme.text_widget_kwargs(multiline=True))
         sb = ttk.Scrollbar(parent, orient="vertical", command=t.yview)
         t.configure(yscrollcommand=sb.set)
         sb.pack(side="right", fill="y")
