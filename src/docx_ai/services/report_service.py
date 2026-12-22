@@ -26,6 +26,7 @@ from ..numformat import enum_label
 from ..module_manager import LoadedModule, ModuleManager
 from ..security import sha256_file
 from .context_service import ContextService
+from ..ui.i18n import t
 
 
 ABSENT = object()
@@ -226,16 +227,16 @@ class ReportService:
                     pass
 
         try:
-            _tick(0, "Preparazione contesto…")
+            _tick(0, t("Preparazione contesto…"))
             ref_docs = self.context.parse_reference_documents(mod) if use_references else []
             if use_references:
                 hashes.extend(self._hash_of_paths([self.mm.scan_reference_documents(mod)]))
             history = self.context.select_history_snippets(mod, description) if use_history else []
-            _tick(1, "Costruzione contesto completata.")
+            _tick(1, t("Costruzione contesto completata."))
         except Exception as exc:  # noqa: BLE001
             ref_docs = []
             history = []
-            first_err = f"Preparazione contesto fallita: {exc}"
+            first_err = t("Preparazione contesto fallita: {exc}", exc=exc)
         else:
             first_err = ""
 
@@ -247,7 +248,7 @@ class ReportService:
             # il programma compila tutto da solo: niente modello da avviare
             pipeline = JsonPipeline(MockLlamaServer(), max_retries=0)
         else:
-            _tick(2, "Estrazione dati con LLM locale…")
+            _tick(2, t("Lettura dei dati con l'AI locale…"))
             pipeline = self.pipeline(use_mock=use_mock)
         extraction: ExtractionResult = pipeline.extract(
             schema=mod.schema,
@@ -259,7 +260,7 @@ class ReportService:
             document_context=mod.ai_context(),
             known=known,
         )
-        _tick(3, "Salvataggio bozza nel DB…")
+        _tick(3, t("Salvataggio della bozza…"))
         report_id = self.db.create_report(
             module_id=mod.id,
             module_version=mod.version,
@@ -271,7 +272,7 @@ class ReportService:
             llama_build=self.config.get_setting("llama_build") or "",
             source_document_hashes=json.dumps(hashes, ensure_ascii=False),
         )
-        _tick(4, "Pronto per la revisione.")
+        _tick(4, t("Pronto per la revisione."))
         ai_failed = ""
         real = [srv for srv in getattr(pipeline, "server_chain", []) if not isinstance(srv, MockLlamaServer)]
         if real and extraction.failover_used.startswith("Mock"):
@@ -355,12 +356,12 @@ class ReportService:
     ) -> Tuple[Path, Optional[Path], Path]:
         row = self.db.get_report(report_id)
         if row is None:
-            raise ValueError(f"Report {report_id} non trovato")
+            raise ValueError(t("Documento {report_id} non trovato", report_id=report_id))
         final_json_str = row["final_json"] or row["draft_json"] or "{}"
         try:
             data = json.loads(final_json_str) if isinstance(final_json_str, str) else dict(final_json_str)
         except json.JSONDecodeError as exc:
-            raise ValueError(f"JSON del report non valido: {exc}") from exc
+            raise ValueError(t("Dati del documento non validi: {exc}", exc=exc)) from exc
 
         exports_root = Path(exports_dir) if exports_dir else self.config.exports_root()
         stamp = time.strftime("%Y%m%d_%H%M%S")
@@ -437,7 +438,7 @@ class ReportService:
         """Nuova bozza con gli stessi dati (base per un intervento simile)."""
         row = self.db.get_report(report_id)
         if row is None:
-            raise ValueError(f"Report {report_id} non trovato")
+            raise ValueError(t("Documento {report_id} non trovato", report_id=report_id))
         data = row.get("final_json") or row.get("draft_json") or "{}"
         return self.db.create_report(
             module_id=row.get("module_id"),
@@ -460,7 +461,7 @@ class ReportService:
                         note: str = "") -> int:
         data = json.loads(version_row["data_json"])
         return self.update_approved(report_id, data,
-                                    note or f"Ripristino della versione {version_row['version']}")
+                                    note or t("Ripristino della versione {n}", n=version_row['version']))
 
     def attachments_dir(self, report_id: int) -> Path:
         return self.config.data_root / "attachments" / f"{report_id:05d}"

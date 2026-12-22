@@ -23,6 +23,8 @@ from datetime import date
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
 
+from ..ui.i18n import t
+
 
 def _norm(s: str) -> str:
     s = unicodedata.normalize("NFKD", s or "").encode("ascii", "ignore").decode("ascii")
@@ -237,15 +239,17 @@ class AuditChecks:
         r = _role_dates(info)
         start = r.get("open") or r.get("order")
         if start and "close" in r and r["close"][0] < start[0]:
-            self._add("cronologia", f"{info.name}: chiusura precedente all'apertura", "ALTO",
-                      f"In {info.name} la data di chiusura ({_fmt(r['close'][0])}) è precedente a quella di "
-                      f"apertura ({_fmt(start[0])}).", [info.name], f"{start[1]} / {r['close'][1]}",
-                      "Verifica le date: una pratica non può essere chiusa prima di essere aperta.")
+            self._add("cronologia", t("{info_name}: chiusura precedente all'apertura", info_name=info.name), "ALTO",
+                      t("In {info_name} la data di chiusura ({x1}) è precedente a quella di apertura "
+                        "({x2}).",
+                        info_name=info.name, x1=_fmt(r['close'][0]), x2=_fmt(start[0])), [info.name], f"{start[1]} / {r['close'][1]}",
+                      t("Verifica le date: una pratica non può essere chiusa prima di essere aperta."))
         if "work" in r and "test" in r and r["test"][0] < r["work"][0]:
-            self._add("cronologia", f"{info.name}: verifica precedente all'attività", "ALTO",
-                      f"In {info.name} la verifica/collaudo ({_fmt(r['test'][0])}) è precedente "
-                      f"all'attività verificata ({_fmt(r['work'][0])}).", [info.name], f"{r['work'][1]} / {r['test'][1]}",
-                      "Verifica le date di intervento e collaudo.")
+            self._add("cronologia", t("{info_name}: verifica precedente all'attività", info_name=info.name), "ALTO",
+                      t("In {info_name} la verifica/collaudo ({x1}) è precedente all'attività "
+                        "verificata ({x2}).",
+                        info_name=info.name, x1=_fmt(r['test'][0]), x2=_fmt(r['work'][0])), [info.name], f"{r['work'][1]} / {r['test'][1]}",
+                      t("Verifica le date di intervento e collaudo."))
 
     def _chronology_across(self, groups: List[List[DocInfo]]) -> None:
         for g in groups:
@@ -255,25 +259,26 @@ class AuditChecks:
             for d, r in roles:
                 for od, (odate, oline) in orders:
                     if od is not d and "delivery" in r and r["delivery"][0] < odate:
-                        self._add("cronologia", f"Consegna precedente all'ordine ({d.name})", "ALTO",
-                                  f"{d.name} riporta la consegna il {_fmt(r['delivery'][0])}, prima dell'ordine "
-                                  f"{od.name} del {_fmt(odate)}.", [d.name, od.name], f"{r['delivery'][1]} / {oline}",
-                                  "Verifica se la merce è stata consegnata senza ordine o se le date sono errate.")
+                        self._add("cronologia", t("Consegna precedente all'ordine ({d_name})", d_name=d.name), "ALTO",
+                                  t("{d_name} riporta la consegna il {x1}, prima dell'ordine {od_name} del {x2}.",
+                                    d_name=d.name, x1=_fmt(r['delivery'][0]), od_name=od.name, x2=_fmt(odate)), [d.name, od.name], f"{r['delivery'][1]} / {oline}",
+                                  t("Verifica se la merce è stata consegnata senza ordine o se le date sono errate."))
                 for wd, (wdate, wline) in works:
                     if wd is d:
                         continue
                     if "order" in r and r["order"][0] > wdate:
-                        self._add("cronologia", f"Ordine di lavoro datato dopo l'intervento ({d.name})", "ALTO",
-                                  f"L'ordine {d.name} è aperto il {_fmt(r['order'][0])}, ma l'intervento "
-                                  f"documentato in {wd.name} è del {_fmt(wdate)}: l'ordine dovrebbe precedere "
-                                  f"il lavoro.", [d.name, wd.name], f"{r['order'][1]} / {wline}",
-                                  "Verifica le date o se l'ordine è stato aperto a posteriori.")
+                        self._add("cronologia", t("Ordine di lavoro datato dopo l'intervento ({d_name})", d_name=d.name), "ALTO",
+                                  t("L'ordine {d_name} è aperto il {x1}, ma l'intervento documentato in {wd_name} è "
+                                    "del {x2}: l'ordine dovrebbe precedere il lavoro.",
+                                    d_name=d.name, x1=_fmt(r['order'][0]), wd_name=wd.name, x2=_fmt(wdate)), [d.name, wd.name], f"{r['order'][1]} / {wline}",
+                                  t("Verifica le date o se l'ordine è stato aperto a posteriori."))
                     if "test" in r and r["test"][0] < wdate:
-                        self._add("cronologia", f"Collaudo/verifica precedente all'intervento ({d.name})", "ALTO",
-                                  f"{d.name} riporta il collaudo/verifica il {_fmt(r['test'][0])}, prima "
-                                  f"dell'intervento del {_fmt(wdate)} documentato in {wd.name}.",
+                        self._add("cronologia", t("Collaudo/verifica precedente all'intervento ({d_name})", d_name=d.name), "ALTO",
+                                  t("{d_name} riporta il collaudo/verifica il {x1}, prima dell'intervento del {x2} "
+                                    "documentato in {wd_name}.",
+                                    d_name=d.name, x1=_fmt(r['test'][0]), x2=_fmt(wdate), wd_name=wd.name),
                                   [d.name, wd.name], f"{r['test'][1]} / {wline}",
-                                  "Verifica le date: il collaudo deve seguire l'intervento.")
+                                  t("Verifica le date: il collaudo deve seguire l'intervento."))
 
     # ---- documenti citati e revisioni ----
     def _present_rev(self, code: str) -> Optional[Tuple[str, str]]:
@@ -308,19 +313,20 @@ class AuditChecks:
                         continue
                     sentence = next((ln for ln in d.lines if raw in ln), raw)
                     if key not in self._present:
-                        self._add("riferimento", f"Documento citato non presente: {raw}", "ALTO",
-                                  f"{d.name} cita «{raw}», ma nel pacchetto non c'è un documento con questo "
-                                  f"identificativo.", [d.name], sentence,
-                                  f"Recupera {raw} e aggiungilo al pacchetto, o correggi il riferimento.")
+                        self._add("riferimento", t("Documento citato non presente: {raw}", raw=raw), "ALTO",
+                                  t("{d_name} cita «{raw}», ma nel pacchetto non c'è un documento con questo "
+                                    "identificativo.",
+                                    d_name=d.name, raw=raw), [d.name], sentence,
+                                  t("Recupera {raw} e aggiungilo al pacchetto, o correggi il riferimento.", raw=raw))
                         continue
                     rev = re.match(r"\s*,?\s*(?:rev\.?|revisione)\s*(?:n\.?\s*)?([0-9]{1,3}|[A-Za-z])\b",
                                    window[m.end():], re.I)
                     present = self._present_rev(raw)
                     if rev and present and present[0] and present[0].lower() != rev.group(1).lower():
-                        self._add("revisione", f"Revisione diversa per {raw}", "ALTO",
-                                  f"{d.name} applica {raw} rev. {rev.group(1)}, ma nel pacchetto c'è la rev. "
-                                  f"{present[0]} ({present[1]}).", [d.name, present[1]], sentence,
-                                  "Verifica quale revisione era in vigore e allega quella corretta.")
+                        self._add("revisione", t("Revisione diversa per {raw}", raw=raw), "ALTO",
+                                  t("{d_name} applica {raw} rev. {x1}, ma nel pacchetto c'è la rev. {x2} ({x3}).",
+                                    d_name=d.name, raw=raw, x1=rev.group(1), x2=present[0], x3=present[1]), [d.name, present[1]], sentence,
+                                  t("Verifica quale revisione era in vigore e allega quella corretta."))
 
     # ---- tarature / scadenze ----
     def _calibration(self) -> None:
@@ -350,10 +356,10 @@ class AuditChecks:
                         used = ds[0] if ds else None
                     if used and used > exp[0]:
                         sentence = next((x for x in d.lines if code.lower() in x.lower()), code)
-                        self._add("taratura", f"{code} usato con taratura/validità scaduta", "ALTO",
-                                  f"{d.name} usa {code} il {_fmt(used)}, ma secondo {reg.name} la scadenza era "
-                                  f"il {_fmt(exp[0])}.", [d.name, reg.name], sentence,
-                                  f"Verifica le misure eseguite con {code} e la sua taratura.")
+                        self._add("taratura", t("{code} usato con taratura/validità scaduta", code=code), "ALTO",
+                                  t("{d_name} usa {code} il {x1}, ma secondo {reg_name} la scadenza era il {x2}.",
+                                    d_name=d.name, code=code, x1=_fmt(used), reg_name=reg.name, x2=_fmt(exp[0])), [d.name, reg.name], sentence,
+                                  t("Verifica le misure eseguite con {code} e la sua taratura.", code=code))
 
     def _labelled_expiry(self) -> None:
         """"Scadenza offerta: 15/09/2026", "Valido fino al ..." in un documento, usato da un
@@ -375,10 +381,11 @@ class AuditChecks:
                 r = _role_dates(d)
                 used = r.get("order") or r.get("open") or r.get("work")
                 if used and used[0] > exp[0]:
-                    self._add("scadenza", f"{d.name} successivo alla scadenza di {src.name}", "ALTO",
-                              f"{d.name} è del {_fmt(used[0])} e si basa su {src.name}, valido fino al "
-                              f"{_fmt(exp[0])}.", [d.name, src.name], f"{used[1]} / {exp[1]}",
-                              f"Verifica se {src.name} era ancora valido o se ne serviva uno aggiornato.")
+                    self._add("scadenza", t("{d_name} successivo alla scadenza di {src_name}", d_name=d.name, src_name=src.name), "ALTO",
+                              t("{d_name} è del {x1} e si basa su {src_name}, valido fino al {x2}.",
+                                d_name=d.name, x1=_fmt(used[0]), src_name=src.name, x2=_fmt(exp[0])), [d.name, src.name], f"{used[1]} / {exp[1]}",
+                              t("Verifica se {src_name} era ancora valido o se ne serviva uno aggiornato.",
+                                src_name=src.name))
 
     # ---- codici macchina incoerenti ----
     _ASSET = re.compile(r"macchin|impiant|apparecchiatur|attrezzatur|matricol|asset|\bn\.? ?serie|strumento|mezzo")
@@ -402,10 +409,11 @@ class AuditChecks:
                     pa, pb = re.match(r"[A-Z]+", a), re.match(r"[A-Z]+", b)
                     if pa and pb and pa.group(0) == pb.group(0):
                         files = sorted(set(seen[a] + seen[b]))
-                        self._add("codice", f"Codice diverso tra documenti collegati: {a} / {b}", "ALTO",
-                                  f"{a} in {', '.join(seen[a])}, {b} in {', '.join(seen[b])}: i documenti "
-                                  f"riguardano lo stesso lavoro ma riportano codici diversi.", files,
-                                  f"{lines[a]} / {lines[b]}", "Verifica quale codice è corretto.")
+                        self._add("codice", t("Codice diverso tra documenti collegati: {a} / {b}", a=a, b=b), "ALTO",
+                                  t("{a} in {x1}, {b} in {x2}: i documenti riguardano lo stesso lavoro ma riportano "
+                                    "codici diversi.",
+                                    a=a, x1=', '.join(seen[a]), b=b, x2=', '.join(seen[b])), files,
+                                  f"{lines[a]} / {lines[b]}", t("Verifica quale codice è corretto."))
 
     # ---- firme e responsabili vuoti ----
     _SIGN = re.compile(r"respons|firma|firmat|approvat|verificat|redatt|visto|autorizzat|controllat")
@@ -426,10 +434,11 @@ class AuditChecks:
             if blank:
                 empty.append(f.line)
         if empty:
-            self._add("firma", f"{info.name}: firma o responsabile mancante", "ALTO",
-                      f"In {info.name} risultano vuoti: " + "; ".join(e.rstrip(":| ") for e in empty[:4]) + ".",
+            self._add("firma", t("{info_name}: firma o responsabile mancante", info_name=info.name), "ALTO",
+                      t("In {info_name} risultano vuoti: {campi}.", info_name=info.name,
+                        campi="; ".join(e.rstrip(":| ") for e in empty[:4])),
                       [info.name], " / ".join(empty[:3]),
-                      "Fai completare e firmare il documento dal responsabile.")
+                      t("Fai completare e firmare il documento dal responsabile."))
 
 
 def run_checks(docs: Iterable[Any]) -> List[Issue]:

@@ -37,12 +37,17 @@ def _const(node):
 
 def extract() -> set:
     out = set()
-    for f in [*UI.rglob("*.py"), *(UI.parent / "exporters").glob("*.py")]:
+    # finestre Tk: tradotte anche le opzioni text=/title=/...; altrove contano solo le t(...)
+    windows = {*UI.rglob("*.py"), *(UI.parent / "exporters").glob("*.py"),
+               *(UI.parent / "docintelligence").glob("*.py")}
+    for f in sorted(UI.parent.rglob("*.py")):
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue
             name = node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
+            if f not in windows and name != "t":
+                continue
             cands = []
             if name == "t" and node.args:
                 cands.append(_const(node.args[0]))
@@ -58,6 +63,9 @@ def extract() -> set:
                         out.add(core)
     from docx_ai.docintelligence.rules_manager import FEATURE_LABELS_V2
     out.update(FEATURE_LABELS_V2.values())
+    from docx_ai.docintelligence.audit_engine import _CHECK_REASONS, _ID_LABELS, SEVERITY_LEVELS
+    from docx_ai.template_tools import AUTO_LABELS
+    out.update([*_CHECK_REASONS.values(), *_ID_LABELS.values(), *SEVERITY_LEVELS, *AUTO_LABELS.values(), "data"])
     # etichette passate a t() tramite variabili (schede, stati dello storico)
     from docx_ai.ui.pages.history import STATUS, STATUS_LABEL
     from docx_ai.ui.shell import PAGES

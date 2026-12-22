@@ -24,6 +24,7 @@ from typing import Any, Dict, List, Optional
 from ..db import Database
 from ..module_manager import LoadedModule
 from ..numformat import parse_number
+from ..ui.i18n import t
 
 TRUE_WORDS = {"si", "sì", "s", "x", "true", "vero", "1", "yes", "y", "ok"}
 FALSE_WORDS = {"no", "n", "false", "falso", "0", ""}
@@ -178,7 +179,7 @@ def import_rows(db: Database, mod: LoadedModule, table: Table, mapping: Dict[str
         payload = json.dumps(data, ensure_ascii=False)
         rid = db.create_report(
             module_id=mod.id, module_version=mod.version or "1.0.0", status=status,
-            input_description=desc or "Importato da file", draft_json=payload,
+            input_description=desc or t("Importato da file"), draft_json=payload,
             final_json=payload if status == "approved" else None, source="import",
         )
         if status == "approved":

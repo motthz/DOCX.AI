@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, List, Optional, Tuple
 
 from .ocr_service import OCRPage, OCRService
+from ..ui.i18n import t
 
 
 LOG = logging.getLogger(__name__)
@@ -80,7 +81,7 @@ class PDFParser:
         path = Path(path)
         out = PDFExtraction()
         if not path.is_file():
-            out.errors.append(f"File non trovato: {path}")
+            out.errors.append(t("File non trovato: {path}", path=path))
             return out
         reader: Any = None
         try:
@@ -91,7 +92,7 @@ class PDFParser:
         try:
             reader = PdfReader(str(path))
         except Exception as exc:  # noqa: BLE001
-            out.errors.append(f"Impossibile aprire PDF: {exc}")
+            out.errors.append(t("Impossibile aprire PDF: {exc}", exc=exc))
             return out
         try:
             if reader.is_encrypted:
@@ -100,11 +101,11 @@ class PDFParser:
                     ok = reader.decrypt("")
                     if not ok:
                         out.needs_password = True
-                        out.errors.append("PDF protetto da password (password vuota fallita)")
+                        out.errors.append(t("PDF protetto da password: togli la password e riprova."))
                         return out
                 except Exception as exc:  # noqa: BLE001
                     out.needs_password = True
-                    out.errors.append(f"PDF protetto, errore decrypt: {exc}")
+                    out.errors.append(t("PDF protetto, impossibile aprirlo: {exc}", exc=exc))
                     return out
         except Exception:  # noqa: BLE001
             # some builds don't expose is_encrypted cleanly
@@ -119,7 +120,7 @@ class PDFParser:
             try:
                 pypdf_page = reader.pages[page_idx]
             except Exception as exc:  # noqa: BLE001
-                page_rec.error = f"Caricamento pagina fallito: {exc}"
+                page_rec.error = t("Caricamento pagina fallito: {exc}", exc=exc)
                 out.pages.append(page_rec)
                 continue
 
@@ -129,7 +130,7 @@ class PDFParser:
                 if page_rec.native_text:
                     out.native_text_found = True
             except Exception as exc:  # noqa: BLE001
-                page_rec.error = f"Estrazione testo fallita: {exc}"
+                page_rec.error = t("Estrazione testo fallita: {exc}", exc=exc)
 
             # Collect images
             extracted_images = self._extract_page_images(pypdf_page)
@@ -171,7 +172,7 @@ class PDFParser:
                             out.ocr_used = True
                         cursor += 1
             except Exception as exc:  # noqa: BLE001
-                out.errors.append(f"OCR batch fallito: {exc}")
+                out.errors.append(t("Lettura del testo dalle immagini non riuscita: {exc}", exc=exc))
 
         out.full_text = "\n".join(p.text for p in out.pages if p.text)
         return out

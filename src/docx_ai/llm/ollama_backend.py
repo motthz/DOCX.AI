@@ -14,6 +14,7 @@ import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Any, Dict, Optional
+from ..ui.i18n import t
 
 
 @dataclass
@@ -55,8 +56,9 @@ class OllamaBackend:
         # Timeout: lancia errore ma non è bloccante come llama — la chain
         # passerà al prossimo fallback.
         raise TimeoutError(
-            f"Ollama non raggiungibile su {self.options.url} entro {timeout}s. "
-            "Avviare Ollama o selezionare il backend llama_server."
+            t("Ollama non raggiungibile su {url} entro {timeout}s. Avvia Ollama "
+              "o scegli un altro motore AI nelle Impostazioni.",
+              url=self.options.url, timeout=timeout)
         )
 
     def stop(self) -> None:
@@ -125,7 +127,7 @@ class OllamaBackend:
             detail = exc.read().decode("utf-8", errors="replace") if hasattr(exc, "read") else ""
             raise RuntimeError(f"Ollama HTTP {exc.code}: {detail[:1200]}") from exc
         except urllib.error.URLError as exc:
-            raise RuntimeError(f"Ollama non raggiungibile: {exc}") from exc
+            raise RuntimeError(t("Ollama non raggiungibile: {exc}", exc=exc)) from exc
         try:
             return json.loads(raw)
         except json.JSONDecodeError as exc:

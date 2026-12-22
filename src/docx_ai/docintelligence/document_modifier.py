@@ -21,6 +21,7 @@ from ..config import Config
 from .ai_service import AIResult, AIService
 from .document_loader import DocumentLoader, LoadedDocument
 from .source_tracker import SourceRef
+from ..ui.i18n import t
 
 
 def export_pdf(*args, **kwargs):  # ReportLab importato solo quando serve (avvio piu' rapido)
@@ -153,15 +154,15 @@ class DocumentModifier:
         use_mock: bool = False,
     ) -> ModifiedDocument:
         step = lambda msg: progress_cb(msg) if progress_cb else None
-        step("Analisi testo originale…")
+        step(t("Analisi testo originale…"))
         orig_text = original_doc.full_text or ""
         if not orig_text.strip():
             raise RuntimeError(
-                "Il documento caricato non contiene testo estraibile. "
-                "Verificare che non sia una scansione senza OCR disponibile."
+                t("Il documento caricato non contiene testo estraibile. Verificare che non "
+                  "sia una scansione senza OCR disponibile.")
             )
 
-        step("Preparazione istruzioni modifica…")
+        step(t("Preparazione istruzioni modifica…"))
         # Costruisci la richiesta
         user_lines: List[str] = []
         user_lines.append("=== TESTO ORIGINALE DEL DOCUMENTO ===")
@@ -179,7 +180,7 @@ class DocumentModifier:
             "aggiungi un avvertimento nella lista 'avvertenze'. "
             "Restituisci lo schema indicato."
         )
-        step("Applicazione modifiche tramite AI…")
+        step(t("Applicazione modifiche tramite AI…"))
         result: AIResult = self.ai.extract_structured(
             feature_key="document_edit",
             schema=self.MODIFY_SCHEMA,
@@ -190,13 +191,13 @@ class DocumentModifier:
             history_snippets=None,
             use_mock=use_mock,
         )
-        step("Preparazione confronto…")
+        step(t("Preparazione confronto…"))
         warnings: List[str] = []
         changes: List[str] = []
         modified_text = orig_text
         if rest:
-            warnings.append("Documento molto lungo: l'AI ha modificato solo la prima parte, il resto e' rimasto "
-                            "uguale.")
+            warnings.append(t("Documento molto lungo: l'AI ha modificato solo la prima parte, il resto "
+                              "è rimasto uguale."))
         if not result.success or not result.data:
             # Fallback: genera free text
             ft = self.ai.generate_free_text(
@@ -218,11 +219,11 @@ class DocumentModifier:
             modified_text = (parts[0].strip() + rest) if parts[0].strip() else orig_text
             if len(parts) > 1:
                 changes.append(parts[1].strip()[:500])
-            warnings.append("Formattazione modificata: elaborazione fallback free-text.")
+            warnings.append(t("La formattazione potrebbe essere cambiata: controlla la nuova versione."))
             return ModifiedDocument(
                 original_text=orig_text,
                 modified_text=modified_text,
-                changes_summary=changes or ["Modifiche applicate in modalità testo libero."],
+                changes_summary=changes or [t("Modifiche applicate in modalità testo libero.")],
                 warnings=warnings,
                 sources=ft.sources_used,
                 raw_llm_text=raw,
@@ -303,7 +304,7 @@ class DocumentModifier:
                 d.save(str(out_docx))
                 result["docx"] = out_docx
                 if missed:
-                    modified.warnings.append("Righe di tabella non aggiornate nel Word: " + "; ".join(missed[:5]))
+                    modified.warnings.append(t("Righe di tabella non aggiornate nel Word: ") + "; ".join(missed[:5]))
             except Exception as exc:  # noqa: BLE001
                 LOG.warning("Salvataggio nuova versione DOCX fallito: %s", exc)
 
@@ -319,7 +320,7 @@ class DocumentModifier:
             }
             export_pdf(
                 pdf_path,
-                {"Titolo": f"{orig.name} - Versione modificata",
+                {"Titolo": t("{orig_name} - Versione modificata", orig_name=orig.name),
                  "Testo": modified.modified_text},
                 schema,
                 report_id=base,

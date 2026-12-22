@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Dict, List, Tuple
+from ..ui.i18n import t
 
 SCORE_BAD_GREEN = 75
 SCORE_BAD_YELLOW = 50
@@ -100,7 +101,7 @@ def quality_band(score0100: int) -> str:
 
 def quality_text(band: str, score0100: int) -> str:
     if band == "green":
-        return f"Qualità AI: ottima ({score0100}/100)"
+        return t("Qualità AI: ottima ({score0100}/100)", score0100=score0100)
     if band == "yellow":
-        return f"Qualità AI: sufficiente — rivedi i campi ({score0100}/100)"
-    return f"Qualità AI: bassa — completa i dati manualmente ({score0100}/100)"
+        return t("Qualità AI: sufficiente — rivedi i campi ({score0100}/100)", score0100=score0100)
+    return t("Qualità AI: bassa — completa i dati manualmente ({score0100}/100)", score0100=score0100)

@@ -8,6 +8,7 @@ import customtkinter as ctk
 from PIL import Image
 
 from .assets import asset_path
+from .design import C
 
 _CACHE: Dict[Tuple[str, int, str], ctk.CTkImage] = {}
 
@@ -25,6 +26,10 @@ def icon(name: str, size: int = 18, tone: str = "auto") -> ctk.CTkImage:
             img = ctk.CTkImage(_load(name, "light"), _load(name, "dark"), size=(size, size))
         else:
             pil = _load(name, tone)
-            img = ctk.CTkImage(pil, pil, size=(size, size))
+            dark = pil
+            if tone == "primary":  # il blu dei pulsanti quasi spariva sui fondi scuri
+                dark = Image.new("RGBA", pil.size, C["link"][1])
+                dark.putalpha(pil.convert("RGBA").getchannel("A"))
+            img = ctk.CTkImage(pil, dark, size=(size, size))
         _CACHE[key] = img
     return img

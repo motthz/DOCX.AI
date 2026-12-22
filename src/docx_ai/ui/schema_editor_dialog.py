@@ -46,13 +46,13 @@ class FieldForm:
         self.top.resizable(False, False)
         box = ttk.Frame(self.top, padding=16)
         box.pack(fill="both", expand=True)
-        self._name = self._entry(box, "Nome del campo", name, "Lettere, numeri e _ (gli spazi diventano _).")
-        self._desc = self._entry(box, "Descrizione per l'AI", str(spec.get("description", "") or ""),
-                                 "Cosa deve scrivere l'AI in questo campo.")
+        self._name = self._entry(box, t("Nome del campo"), name, t("Lettere, numeri e _ (gli spazi diventano _)."))
+        self._desc = self._entry(box, t("Descrizione per l'AI"), str(spec.get("description", "") or ""),
+                                 t("Cosa deve scrivere l'AI in questo campo."))
         self._values: Optional[ttk.Entry] = None
         if isinstance(spec.get("enum"), list):
-            self._values = self._entry(box, "Valori ammessi", ", ".join(str(v) for v in spec["enum"]),
-                                       "Separati da virgola, ad esempio: Sì, No, Non specificato")
+            self._values = self._entry(box, t("Valori ammessi"), ", ".join(str(v) for v in spec["enum"]),
+                                       t("Separati da virgola, ad esempio: Sì, No, Non specificato"))
         self._req = tk.BooleanVar(self.top, value=required)
         ttk.Checkbutton(box, text="Campo obbligatorio", variable=self._req).pack(anchor="w", pady=(2, 14))
         end = ttk.Frame(box)

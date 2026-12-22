@@ -21,6 +21,7 @@ from typing import Callable, List, Optional
 
 from ..config import Config
 from ..db import Database
+from ..ui.i18n import t
 
 LOG = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ def create_backup(config: Config, db: Database, dest: Optional[Path] = None, *,
     with tempfile.TemporaryDirectory() as tmp:
         db_copy = Path(tmp) / "docx_ai.db"
         if progress:
-            progress("Copia del database…")
+            progress(t("Copia del database…"))
         db.backup_to(db_copy)
         dirs = list(INCLUDED_DIRS) + (["exports"] if include_exports else [])
         with zipfile.ZipFile(dest, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
@@ -56,7 +57,7 @@ def create_backup(config: Config, db: Database, dest: Optional[Path] = None, *,
                 if not base.is_dir():
                     continue
                 if progress:
-                    progress(f"Archiviazione {d}…")
+                    progress(t("Archiviazione {d}…", d=d))
                 for f in base.rglob("*"):
                     if f.is_file():
                         zf.write(f, f.relative_to(root).as_posix())
@@ -73,10 +74,10 @@ def validate_backup(path: Path) -> dict:
         names = zf.namelist()
         manifest = next((m for m in (MANIFEST,) + LEGACY_MANIFESTS if m in names), None)
         if manifest is None or not any(d in names for d in DB_FILES):
-            raise ValueError("Il file non e' un backup di DOCX.AI.")
+            raise ValueError(t("Il file non è un backup di DOCX.AI."))
         for n in names:
             if n.startswith("/") or ".." in Path(n).parts:
-                raise ValueError(f"Percorso non sicuro nel backup: {n}")
+                raise ValueError(t("Percorso non sicuro nel backup: {n}", n=n))
         return json.loads(zf.read(manifest))
 
 
@@ -113,14 +114,14 @@ def apply_pending_restore(data_root: Path) -> Optional[str]:
         from ..datadir import migrate_legacy_db
         migrate_legacy_db(Path(data_root))
         pending.unlink()
-        return f"Backup ripristinato. I dati precedenti sono stati salvati in {safety}."
+        return t("Backup ripristinato. I dati precedenti sono stati salvati in {safety}.", safety=safety)
     except Exception as exc:  # noqa: BLE001
         LOG.exception("Ripristino fallito")
         try:
             pending.rename(pending.with_suffix(".failed.zip"))
         except OSError:
             pass
-        return f"Ripristino non riuscito: {exc}"
+        return t("Ripristino non riuscito: {exc}", exc=exc)
 
 
 def auto_backup_if_due(config: Config, db: Database, *, every_days: int, keep: int) -> Optional[Path]:

@@ -30,6 +30,7 @@ from ..security import (
 )
 from .ocr_service import OCRService
 from .pdf_parser import PDFExtraction, PDFParser
+from ..ui.i18n import t
 
 
 LOG = logging.getLogger(__name__)
@@ -151,7 +152,7 @@ class DocumentLoader:
         validate_file_size(path, self.limits)
         # Extension: allow broader set for docintelligence than the input-gate.
         if path.suffix.lower() not in SUPPORTED_EXTENSIONS:
-            raise SecurityError(f"Estensione non supportata: {path.suffix}")
+            raise SecurityError(t("Tipo di file non supportato: {path_suffix}", path_suffix=path.suffix))
         size = path.stat().st_size
         sha = sha256_file(path)
 
@@ -178,7 +179,7 @@ class DocumentLoader:
         elif ext in {"jpg", "jpeg", "png"}:
             doc = self._load_image(path, run_ocr=run_ocr)
         else:
-            raise SecurityError(f"Estensione non gestita internamente: {ext}")
+            raise SecurityError(t("Tipo di file non supportato: {ext}", ext=ext))
         # Enrich with common fields
         doc.path = path
         doc.ext = ext
@@ -212,7 +213,7 @@ class DocumentLoader:
             if pdf.encrypted:
                 doc.metadata["encrypted"] = True
             if pdf.needs_password:
-                doc.errors.append("PDF protetto da password - fornire la password")
+                doc.errors.append(t("PDF protetto da password: togli la password e riprova."))
             for err in pdf.errors:
                 doc.errors.append(err)
             # Build spans per page
@@ -231,7 +232,7 @@ class DocumentLoader:
             if pdf.page_count > 100:
                 LOG.warning("DocumentLoader PDF %s: %s pages (>100 guardrail)", path.name, pdf.page_count)
         except Exception as exc:  # noqa: BLE001
-            doc.errors.append(f"Errore generico PDF: {exc}")
+            doc.errors.append(t("Impossibile leggere il PDF: {exc}", exc=exc))
         return doc
 
     def _load_docx(self, path: Path) -> LoadedDocument:
@@ -373,7 +374,7 @@ class DocumentLoader:
                 else:
                     doc.full_text = header
         except Exception as exc:  # noqa: BLE001
-            doc.errors.append(f"Errore immagine: {exc}")
+            doc.errors.append(t("Impossibile leggere l'immagine: {exc}", exc=exc))
         return doc
 
     # --------------------------------------------------------------
@@ -394,7 +395,7 @@ class DocumentLoader:
             if not folder_loc.is_dir():
                 if on_done:
                     try:
-                        on_done([], [(folder_loc, f"Cartella non valida: {folder_loc}")])
+                        on_done([], [(folder_loc, t("Cartella non valida: {folder_loc}", folder_loc=folder_loc))])
                     except Exception:  # noqa: BLE001
                         pass
                 return

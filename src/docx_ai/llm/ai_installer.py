@@ -25,6 +25,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
+from ..ui.i18n import t
 
 LOG = logging.getLogger(__name__)
 
@@ -146,7 +147,7 @@ class AIInstaller:
                         progress(None, f"{label}: {done / 1048576:.0f} MB")
         if total and done != total:
             part.unlink(missing_ok=True)
-            raise IOError(f"Download incompleto ({done}/{total} byte): {url}")
+            raise IOError(t("Download incompleto ({done}/{total} byte): {url}", done=done, total=total, url=url))
         part.replace(dest)
         return dest
 
@@ -159,7 +160,7 @@ class AIInstaller:
             for chunk in iter(lambda: fh.read(1024 * 1024 * 4), b""):
                 h.update(chunk)
                 done += len(chunk)
-                progress(done / size, f"Verifica integrità {label}…")
+                progress(done / size, t("Verifica integrità {label}…", label=label))
         return h.hexdigest()
 
     # ------------------------------------------------------------------
@@ -179,15 +180,16 @@ class AIInstaller:
                     name = asset.get("name", "")
                     if tag in name and "x64" in name and name.endswith(".zip"):
                         return asset
-        raise RuntimeError(f"Nessuna build llama.cpp Windows {variant} x64 trovata su GitHub.")
+        raise RuntimeError(t("Nessuna build llama.cpp Windows {variant} x64 trovata su GitHub.",
+                             variant=variant))
 
     def install_runtime(self, progress: ProgressFn, variant: str = "cpu") -> Path:
         target = self.runtime_dir.parent / RUNTIME_VARIANTS[variant][1]
         exe = target / "llama-server.exe"
         if exe.is_file():
-            progress(1.0, "Runtime llama.cpp già presente.")
+            progress(1.0, t("Runtime llama.cpp già presente."))
             return target
-        progress(None, "Ricerca runtime llama.cpp…")
+        progress(None, t("Ricerca runtime llama.cpp…"))
         asset = self._find_llama_asset(variant)
         zpath = self._download(asset["browser_download_url"], self.cache_dir / asset["name"],
                                progress, "Runtime llama.cpp", asset.get("size"))
@@ -197,15 +199,15 @@ class AIInstaller:
             actual = self._sha256(zpath, progress, "runtime")
             if actual.lower() != digest[7:].lower():
                 zpath.unlink(missing_ok=True)
-                raise RuntimeError("Runtime llama.cpp scaricato corrotto (SHA-256 diverso): riprova.")
-        progress(None, "Estrazione runtime…")
+                raise RuntimeError(t("Runtime llama.cpp scaricato corrotto (SHA-256 diverso): riprova."))
+        progress(None, t("Estrazione runtime…"))
         with tempfile.TemporaryDirectory(dir=self.cache_dir) as tmp:
             root = Path(tmp).resolve()
             with zipfile.ZipFile(zpath) as zf:
                 for member in zf.namelist():
                     # non riusare ``target``: e' la cartella di destinazione del runtime
                     if not (root / member).resolve().is_relative_to(root):
-                        raise RuntimeError(f"Percorso non sicuro nell'archivio: {member}")
+                        raise RuntimeError(t("Percorso non sicuro nell'archivio: {member}", member=member))
                 zf.extractall(tmp)
             found = next(Path(tmp).rglob("llama-server.exe"), None)
             if found is None:
@@ -214,24 +216,24 @@ class AIInstaller:
                 shutil.rmtree(target, ignore_errors=True)
             shutil.copytree(found.parent, target)
         zpath.unlink(missing_ok=True)
-        progress(1.0, "Runtime installato.")
+        progress(1.0, t("Runtime installato."))
         return target
 
     def install_model(self, name: str, progress: ProgressFn) -> Path:
         info = MODELS.get(name) or EMBEDDING_MODEL.get(name) or VISION_MODEL[name]
         dest = self.models_dir / name
         if dest.is_file():
-            progress(1.0, f"Modello {name} già presente.")
+            progress(1.0, t("Modello {name} già presente.", name=name))
             return dest
         tmp = self._download(info["url"], self.cache_dir / name, progress, f"Modello {name}")
         if info.get("sha256"):
             actual = self._sha256(tmp, progress, name)
             if actual.lower() != info["sha256"].lower():
                 tmp.unlink(missing_ok=True)
-                raise RuntimeError(f"Checksum SHA-256 del modello non valido ({name}). Riprovare.")
+                raise RuntimeError(t("Checksum SHA-256 del modello non valido ({name}). Riprovare.", name=name))
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(tmp), str(dest))
-        progress(1.0, f"Modello {name} installato.")
+        progress(1.0, t("Modello {name} installato.", name=name))
         return dest
 
     def install(self, model_name: str, progress: ProgressFn, *, gpu: bool = False,
