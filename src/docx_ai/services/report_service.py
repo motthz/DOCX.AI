@@ -452,7 +452,8 @@ class ReportService:
     def update_approved(self, report_id: int, data: Dict[str, Any], note: str = "Modifica") -> int:
         """Modifica di un rapporto gia' approvato: salva una nuova versione."""
         payload = json.dumps(data, ensure_ascii=False)
-        self.db.update_report(report_id, final_json=payload, status="approved")
+        self.db.update_report(report_id, final_json=payload, status="approved",
+                              approved_at=time.strftime("%Y-%m-%dT%H:%M:%S"))
         return self.db.add_report_version(report_id, payload, note)
 
     def restore_version(self, report_id: int, version_row: Dict[str, Any], *,

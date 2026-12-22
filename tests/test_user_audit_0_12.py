@@ -14,7 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
-from docx_ai.numformat import enum_label, format_number, format_when, parse_number  # noqa: E402
+from docx_ai.numformat import enum_label, format_number, format_when, parse_day, parse_number  # noqa: E402
 from tests.test_features import AppTestCase  # noqa: E402
 
 
@@ -37,6 +37,29 @@ class NumberTests(unittest.TestCase):
         self.assertEqual(format_when("2026-10-05T14:30:00"), "05/10/2026 14:30")
         self.assertEqual(format_when("non una data"), "non una data")
         self.assertEqual(enum_label("manutenzione_straordinaria"), "manutenzione straordinaria")
+
+    def test_typed_dates(self):
+        self.assertEqual(parse_day("5/10/2026"), "2026-10-05")
+        self.assertIsNone(parse_day("entro il 5/10/2026"))
+        with self.assertRaises(ValueError):
+            parse_day("31/02/2026")
+
+
+class SummaryTests(TmpCase):
+    def test_excel_summary_is_readable_in_the_app_language(self):
+        from openpyxl import load_workbook
+        from docx_ai.exporters.summary_xlsx import export_summary
+        from docx_ai.ui import i18n
+        row = {"id": 1, "module": "M", "status": "exported", "created_at": "2026-10-05T14:30:00",
+               "final_json": json.dumps({"scadenza": "2026-11-20", "vuoto": "NON_SPECIFICATO"})}
+        before = i18n.current_language()
+        self.addCleanup(i18n.set_language, before)
+        for lang, sheet, state in (("it-IT", "Documenti", "Esportato"), ("en-US", "Documents", "Exported")):
+            i18n.set_language(lang)
+            ws = load_workbook(export_summary([row], self.tmp / f"{lang}.xlsx"))[sheet]
+            values = [c.value for c in ws[2]]
+            self.assertEqual(values[2:4], [state, "05/10/2026 14:30"])
+            self.assertEqual(values[6:], ["20/11/2026", None])
 
 
 class ImportTableTests(TmpCase):

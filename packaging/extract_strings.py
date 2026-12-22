@@ -37,7 +37,7 @@ def _const(node):
 
 def extract() -> set:
     out = set()
-    for f in UI.rglob("*.py"):
+    for f in [*UI.rglob("*.py"), *(UI.parent / "exporters").glob("*.py")]:
         tree = ast.parse(f.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
