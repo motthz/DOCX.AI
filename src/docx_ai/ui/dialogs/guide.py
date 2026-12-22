@@ -15,7 +15,7 @@ from typing import Any, Iterator, List, Tuple
 import customtkinter as ctk
 from PIL import Image, ImageTk
 
-from ..design import C, col
+from ..design import C, col, tk_font
 from ..i18n import current_language, t
 from ..widgets import FitScroll, button
 from ..theme import px
@@ -81,7 +81,7 @@ class GuideDialog(Dialog):
         frame = ctk.CTkFrame(self.body, fg_color=C["surface"], corner_radius=10)
         frame.grid(row=1, column=1, sticky="nsew")
         self.text = tk.Text(frame, wrap="word", relief="flat", bd=0, padx=28, pady=20, bg=col("surface"),
-                            fg=col("text"), font=("Segoe UI", 11), spacing1=2, spacing3=4, cursor="arrow",
+                            fg=col("text"), font=tk_font("Segoe UI", 11), spacing1=2, spacing3=4, cursor="arrow",
                             highlightthickness=0)
         sb = ctk.CTkScrollbar(frame, command=self.text.yview)
         self.text.configure(yscrollcommand=sb.set)
@@ -95,17 +95,17 @@ class GuideDialog(Dialog):
 
     def _tags(self) -> None:
         tx = self.text
-        tx.tag_configure("h1", font=("Segoe UI", 20, "bold"), spacing1=6, spacing3=10)
-        tx.tag_configure("h2", font=("Segoe UI", 15, "bold"), spacing1=16, spacing3=6, foreground=col("link"))
-        tx.tag_configure("h3", font=("Segoe UI", 12, "bold"), spacing1=10, spacing3=4)
+        tx.tag_configure("h1", font=tk_font("Segoe UI", 20, "bold"), spacing1=6, spacing3=10)
+        tx.tag_configure("h2", font=tk_font("Segoe UI", 15, "bold"), spacing1=16, spacing3=6, foreground=col("link"))
+        tx.tag_configure("h3", font=tk_font("Segoe UI", 12, "bold"), spacing1=10, spacing3=4)
         tx.tag_configure("p", spacing3=8)
-        tx.tag_configure("b", font=("Segoe UI", 11, "bold"))
-        tx.tag_configure("i", font=("Segoe UI", 11, "italic"))
-        tx.tag_configure("code", font=("Cascadia Mono", 10), background=col("surface_alt"))
-        tx.tag_configure("quote", lmargin1=18, lmargin2=18, foreground=col("text_muted"),
+        tx.tag_configure("b", font=tk_font("Segoe UI", 11, "bold"))
+        tx.tag_configure("i", font=tk_font("Segoe UI", 11, "italic"))
+        tx.tag_configure("code", font=tk_font("Cascadia Mono", 10), background=col("surface_alt"))
+        tx.tag_configure("quote", lmargin1=px(tx, 18), lmargin2=px(tx, 18), foreground=col("text_muted"),
                          background=col("info_soft"))
-        tx.tag_configure("li", lmargin1=18, lmargin2=34, spacing3=6)
-        tx.tag_configure("li2", lmargin1=40, lmargin2=56, spacing3=6)
+        tx.tag_configure("li", lmargin1=px(tx, 18), lmargin2=px(tx, 34), spacing3=6)
+        tx.tag_configure("li2", lmargin1=px(tx, 40), lmargin2=px(tx, 56), spacing3=6)
         # seconda colonna allineata anche quando va a capo
         tab = px(tx, 230)
         tx.tag_configure("table", tabs=(tab,), lmargin1=10, lmargin2=tab, spacing3=6)

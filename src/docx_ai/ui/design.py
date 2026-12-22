@@ -215,6 +215,19 @@ def user_scale() -> float:
         return 1.0
 
 
+def tk_font(family: str, size: int, *style: str) -> tuple:
+    """Carattere in punti per un widget Tk: quelli non seguivano "Dimensione del testo"
+    (fonti della revisione, guida e suggerimenti restavano al 100%)."""
+    return (family, max(7, round(size * user_scale())), *style)
+
+
+def canvas_font(key: str = "body", win: Optional[tk.Misc] = None) -> tuple:
+    """Come ``font`` ma per il testo disegnato su un canvas, che CustomTkinter non ingrandisce."""
+    family, size, weight = TYPE_SCALE[key]
+    zoom = ctk.ScalingTracker.get_window_scaling(win) if win is not None else 1.0
+    return family, -round(size * user_scale() * (zoom or 1.0)), weight
+
+
 def init_ctk() -> None:
     ctk.set_default_color_theme("blue")
     # I controlli senza colori espliciti (menu a tendina, interruttori, selettori) usavano

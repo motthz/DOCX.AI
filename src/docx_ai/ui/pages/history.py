@@ -13,7 +13,7 @@ from typing import Any, Dict, List, Optional
 import customtkinter as ctk
 
 from ...numformat import format_when
-from ..design import C, FONT_FAMILY, col, font
+from ..design import C, FONT_FAMILY, col, font, tk_font
 from ..i18n import t
 from ..widgets import Card, EmptyState, button, label
 
@@ -259,7 +259,7 @@ class HistoryPage(ctk.CTkFrame):
             return
         if iid not in self.tree.selection():
             self.tree.selection_set(iid)
-        m = tk.Menu(self, tearoff=0)
+        m = tk.Menu(self, tearoff=0, font=tk_font("Segoe UI", 9))
         for text, cmd in ((t("Anteprima PDF"), self.preview), (t("Apri / modifica"), self.open_selected),
                           (t("Duplica"), self.duplicate), (t("Versioni"), self.versions),
                           (t("Apri cartella"), self.open_folder), (t("Esporta selezionati in Excel"),

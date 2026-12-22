@@ -550,7 +550,7 @@ class DocumentModificationDialog(_ToolWindow):
         # Badge OCR / stato
         self.load_badge_lbl = tk.Label(inf, text="",
                                        bg=COLORS["card_bg"], fg=COLORS["muted"],
-                                       font=("Segoe UI", 9, "bold"))
+                                       font=FONTS["body_sm_bold"])
         self._source_row = r1
 
         tk.Label(inf, text="Modifiche da fare (una per riga):",
