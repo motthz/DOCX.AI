@@ -25,6 +25,9 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
   elenchi senza trattini bassi.
 - **Revisione**: le date si leggono e si scrivono gg/mm/aaaa e una data inesistente viene segnalata; i
   valori scritti a mano non risultano più "da verificare"; una sola domanda prima di approvare.
+- **Editor visuale**: in rari casi il tipo di un campo diventava *Elenco* da solo, per un timer di un
+  pannello già chiuso che eseguiva la voce di un altro menu.
+- **Compila**: il nome lungo del modulo si accorcia con "…" invece di essere tagliato ai lati.
 - **Dimensione del testo**: ingrandisce anche le fonti nella revisione, la guida, i suggerimenti e la vista
   semplificata dei moduli, che restavano al 100%.
 - **Riepilogo Excel** dei documenti con date leggibili e nella lingua scelta.

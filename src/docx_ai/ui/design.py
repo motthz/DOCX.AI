@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import itertools
 import sys
 import tkinter as tk
 from typing import Dict, Optional, Tuple
@@ -41,6 +42,30 @@ def _skip_forced_layout() -> None:
 
 
 _skip_forced_layout()
+
+
+def _unique_command_names() -> None:
+    """Tkinter chiama i comandi con l'indirizzo di memoria della funzione. Distrutto un pannello,
+    l'indirizzo passa a un comando nuovo e un ``after`` rimasto in sospeso eseguiva quello: nell'editor
+    visuale il tipo di un campo diventava "Elenco" (ultima voce del menu) senza toccarlo.
+    Con un numero progressivo nel nome, un ``after`` orfano non trova piu' nulla da eseguire."""
+    register = tk.Misc._register
+    if getattr(register, "_unique_names", False):
+        return
+    numbers = itertools.count(1)
+
+    def _register(self, func, subst=None, needcleanup=1):
+        def call(*args):
+            return func(*args)
+
+        call.__name__ = f"{getattr(func, '__name__', 'comando')}_{next(numbers)}"
+        return register(self, call, subst, needcleanup)
+
+    _register._unique_names = True  # type: ignore[attr-defined]
+    tk.Misc._register = tk.Misc.register = _register  # type: ignore[attr-defined,method-assign,assignment]
+
+
+_unique_command_names()
 
 # ---------------------------------------------------------------- colori
 # Contrasti verificati WCAG AA (>= 4.5:1 testo normale) su bg e surface.

@@ -286,6 +286,46 @@ class WindowTests(unittest.TestCase):
                      if 'font=("' in r and "create_text" not in r]  # sul foglio Excel le righe sono fisse
             self.assertEqual(fixed, [], path.name)
 
+    def test_orphan_timer_never_runs_another_command(self):
+        """Il timer di un pannello distrutto eseguiva la voce di un menu appena creato."""
+        import tkinter as tk
+        from docx_ai.ui import design  # noqa: F401 - rende unici i nomi dei comandi
+        names, hits = set(), []
+        for _ in range(300):
+            old = tk.Frame(self.root)
+            old.after(1, lambda: None)
+            names.update(old._tclCommands)
+            old.destroy()
+            panel = tk.Frame(self.root)
+            menu = tk.Menu(panel)
+            for voice in ("Testo", "Numero", "Elenco"):
+                menu.add_command(label=voice, command=lambda v=voice: hits.append(v))
+            names.update(menu._tclCommands)
+            self.root.after(2)
+            self.root.update()
+            panel.destroy()
+        self.assertEqual(hits, [])
+        self.assertEqual(len(names), 300 * 4)
+
+    def test_long_module_name_is_shortened(self):
+        import customtkinter as ctk
+        from docx_ai.ui.widgets import Chip
+        self.root.geometry("300x100")
+        row = ctk.CTkFrame(self.root)
+        row.pack(fill="x")
+        head = ctk.CTkLabel(row, text="Nuovo documento")
+        head.pack(side="left")
+        chip = Chip(row, "—", "info").shrink_in(row, head)
+        chip.pack(side="left", padx=10)
+        self._pump(0.2)
+        chip.set("Rapporto di manutenzione ordinaria e straordinaria", "info")
+        self._pump(0.2)
+        self.assertTrue(chip.cget("text").strip().startswith("Rapp"))
+        self.assertTrue(chip.cget("text").strip().endswith("…"))
+        self.assertLessEqual(chip._label.winfo_reqwidth(), chip._label.winfo_width())
+        chip.set("Verbale", "info")
+        self.assertEqual(chip.cget("text"), " Verbale ")
+
     def test_repeated_notice_is_shown_once(self):
         from docx_ai.ui.widgets import Toasts
         toasts = Toasts(self.root)
