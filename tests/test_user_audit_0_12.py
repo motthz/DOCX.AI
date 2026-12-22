@@ -1,0 +1,196 @@
+"""Regressioni trovate negli audit da utente successivi alla 0.11.0: ogni test riproduce un
+difetto visto usando l'app (PDF, importazione, storico, modelli, finestre)."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
+
+from docx_ai.numformat import enum_label, format_number, format_when, parse_number  # noqa: E402
+from tests.test_features import AppTestCase  # noqa: E402
+
+
+class TmpCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="docx_audit_"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+
+class NumberTests(unittest.TestCase):
+    def test_italian_and_english_numbers(self):
+        for text, want in (("1.234,50 €", 1234.5), ("1,234.50", 1234.5), ("1.234", 1234.0), ("12,5", 12.5),
+                           ("€ 680", 680.0), ("-3", -3.0), ("circa 5", None), ("12-13", None), ("", None)):
+            self.assertEqual(parse_number(text), want, text)
+        self.assertEqual(parse_number("1.234", decimal="."), 1.234)
+
+    def test_display(self):
+        self.assertEqual(format_number(1234.5), "1234,5")
+        self.assertEqual(format_number(680.0), "680")
+        self.assertEqual(format_when("2026-10-05T14:30:00"), "05/10/2026 14:30")
+        self.assertEqual(format_when("non una data"), "non una data")
+        self.assertEqual(enum_label("manutenzione_straordinaria"), "manutenzione straordinaria")
+
+
+class ImportTableTests(TmpCase):
+    def test_quoted_newlines_and_repeated_headers(self):
+        from docx_ai.services.import_service import _convert, read_table
+        p = self.tmp / "t.csv"
+        p.write_text('Cliente;Note;Note;Importo\nACME;"prima riga\nseconda riga";altro;"1.234,50"\n', encoding="utf-8")
+        table = read_table(p)
+        self.assertEqual(table.headers, ["Cliente", "Note", "Note (2)", "Importo"])
+        self.assertEqual(len(table.rows), 1)
+        self.assertEqual(table.rows[0][1], "prima riga\nseconda riga")
+        self.assertEqual(_convert(table.rows[0][3], {"type": "number"}), 1234.5)
+
+
+def _pdf_text(path: Path) -> str:
+    from pypdf import PdfReader
+    return "\n".join(page.extract_text() for page in PdfReader(str(path)).pages)
+
+
+class PdfTests(TmpCase):
+    def test_review_notes_and_markup_like_text(self):
+        # una nota del revisore, o un "<" nel testo, faceva fallire l'esportazione
+        from docx_ai.exporters.pdf_exporter import export_pdf
+        out = export_pdf(self.tmp / "a.pdf", {"esito_prova": "usa <b>grassetto & temp < 50"},
+                         {"properties": {"esito_prova": {}}}, module_name="A & <B>", review_notes="nota <1> & 2")
+        text = _pdf_text(out)
+        for piece in ("usa <b>grassetto & temp < 50", "nota <1> & 2", "Esito prova", "A & <B>"):
+            self.assertIn(piece, text)
+
+    def test_wide_tables_and_very_long_cells_fit_the_page(self):
+        from docx_ai.exporters.pdf_exporter import export_pdf
+        rows = [{"attivita": "Sostituire la cinghia del compressore e verificare " * 4, "responsabile": "Rossi"},
+                {"attivita": "breve", "scadenza": "05/10/2026"}]
+        out = export_pdf(self.tmp / "b.pdf", {"azioni": rows, "note": "parola lunga " * 2500},
+                         {"properties": {"azioni": {"title": "Azioni decise"}, "note": {}}})
+        text = _pdf_text(out)
+        self.assertIn("Azioni decise", text)
+        self.assertIn("05/10/2026", text)  # colonna presente solo nella seconda riga
+
+
+class DocxRevisionTests(TmpCase):
+    def test_edit_keeps_formatting_and_tables(self):
+        from docx import Document
+        from docx_ai.docintelligence.docx_revision import apply_text
+        doc = Document()
+        p = doc.add_paragraph()
+        p.add_run("Responsabile: ").bold = True
+        p.add_run("Rossi")
+        doc.add_paragraph("Riga che resta uguale")
+        table = doc.add_table(rows=1, cols=2)
+        table.cell(0, 0).text, table.cell(0, 1).text = "Olio", "5W"
+        text = "\n".join([*(x.text for x in doc.paragraphs), " | ".join(c.text for c in table.rows[0].cells)])
+        left = apply_text(doc, text.replace("Rossi", "Bianchi").replace("5W", "10W"))
+        self.assertEqual(left, [])
+        self.assertEqual(doc.paragraphs[0].text, "Responsabile: Bianchi")
+        self.assertTrue(doc.paragraphs[0].runs[0].bold)
+        self.assertEqual(doc.paragraphs[1].text, "Riga che resta uguale")
+        self.assertEqual(doc.tables[0].cell(0, 1).text, "10W")
+
+    def test_long_text_is_split_without_losing_the_tail(self):
+        from docx_ai.docintelligence.document_modifier import _split_long
+        text = "\n".join(f"riga {i}" for i in range(500))
+        head, tail = _split_long(text, 1000)
+        self.assertEqual(head + tail, text)
+        self.assertTrue(len(head) <= 1000 and tail.startswith("\n"))
+        self.assertEqual(_split_long("breve", 1000), ("breve", ""))
+
+
+class ModuleTests(AppTestCase):
+    def test_duplicate_is_named_and_starts_clean(self):
+        mm = self.app.module_manager
+        mm.bump_version(self.mod.slug, new_schema={**self.mod.schema, "title": "Nuovo titolo"})
+        copy = mm.duplicate_module(self.mod.slug)
+        self.assertIn("(copia)", copy.name)
+        folder = mm.workspace / copy.slug
+        self.assertFalse((folder / "_versions").exists() and any((folder / "_versions").iterdir()))
+
+    def test_old_versions_pruned_by_number(self):
+        root = self.tmp / "versioni"
+        for i in range(1, 13):
+            (root / f"v1.0.{i}").mkdir(parents=True)
+        self.app.module_manager._prune_version_snapshots(root, keep=3)
+        self.assertEqual(sorted(p.name for p in root.iterdir()), ["v1.0.10", "v1.0.11", "v1.0.12"])
+
+    def test_exported_documents_count_as_approved(self):
+        rid = self._report()
+        self.app.reports.approve_draft(rid, {"apparecchiatura": "C-12", "note": "ok"})
+        self.app.db.update_report(rid, status="exported")
+        self.assertIn(rid, [r["id"] for r in self.app.db.list_approved_reports(self.mod.id)])
+
+
+class GuideTests(unittest.TestCase):
+    def test_soft_wrapped_lines_become_one_block(self):
+        from docx_ai.ui.dialogs.guide import _blocks
+        md = ["Testo su", "due righe.", "", "- voce *uno*", "  che continua", "- voce due", "> nota", "| A | B |"]
+        self.assertEqual(list(_blocks(md)), [("p", "Testo su due righe."), ("li", "•  voce *uno* che continua"),
+                                             ("li", "•  voce due"), ("quote", "nota"), ("row", "| A | B |")])
+
+
+class WindowTests(unittest.TestCase):
+    def setUp(self):
+        import tkinter as tk
+        import customtkinter as ctk
+        try:
+            self.root = ctk.CTk()
+        except tk.TclError:
+            self.skipTest("Tk non disponibile")
+        self.addCleanup(self.root.destroy)
+
+    def _pump(self, seconds: float) -> None:
+        import time
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            self.root.update()
+            time.sleep(0.01)
+
+    def test_mapping_editor_round_trip(self):
+        from docx_ai.ui.mapping_editor_dialog import MappingEditorDialog
+        folder = ROOT / "examples" / "modules" / "Richiesta_acquisto"
+        mapping = json.loads((folder / "mapping.json").read_text(encoding="utf-8"))
+        mapping["righe"] = {"type": "joined_cell", "sheet": "Richiesta", "cell": "B20", "separator": "\n"}
+        dlg = MappingEditorDialog(self.root, next(folder.rglob("*.xlsx")), mapping, {})
+        out = dlg._collect_mapping()
+        dlg.top.destroy()
+        self.assertEqual(out["righe"], mapping["righe"])
+        self.assertEqual({k: v["cell"] for k, v in out.items()}, {k: v["cell"] for k, v in mapping.items()})
+
+    def test_shortened_label_never_loops(self):
+        """L'etichetta con "…" oscillava tra due larghezze e l'app restava bloccata."""
+        import customtkinter as ctk
+        from docx_ai.ui.widgets import elide
+        self.root.geometry("400x200")
+        for width in range(180, 200):
+            row = ctk.CTkFrame(self.root)
+            row.pack(fill="x")
+            box = ctk.CTkFrame(row, width=width)
+            box.pack(side="left", fill="x", expand=True)
+            elide(ctk.CTkLabel(box, text="", width=10), "testo lungo da accorciare " * 6).pack(fill="x")
+        guard = threading.Timer(20, lambda: sys.exit("etichetta in ciclo"))
+        guard.daemon = True
+        guard.start()
+        self._pump(0.4)
+        guard.cancel()
+
+    def test_repeated_notice_is_shown_once(self):
+        from docx_ai.ui.widgets import Toasts
+        toasts = Toasts(self.root)
+        for _ in range(5):
+            toasts.show("uguale")
+        self.assertEqual(len(toasts._stack), 1)
+        for i in range(8):
+            toasts.show(f"avviso {i}")
+        self.assertLessEqual(len(toasts._stack), 4)
+
+
+if __name__ == "__main__":
+    unittest.main()

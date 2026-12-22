@@ -1925,6 +1925,7 @@ class SheetEditor(_VisualEditor):
             self.cv.xview_scroll(-1, "units")
         text = self._cell_text(rc)
         busy = bool(text) and not tt.PLACEHOLDER_RE.fullmatch(text)
+        busy = busy or self._key_at_cell(rc) not in (None, payload.get("key"))  # un altro campo: verra' sostituito
         x1, y1, x2, y2 = self._box(rc)
         color = col("warning") if busy else col("success")
         self.cv.create_rectangle(x1 + 1, y1 + 1, x2 - 1, y2 - 1, outline=color, width=3, tags=("drop",))
