@@ -66,11 +66,11 @@ class MappingEditorDialog:
         left.pack(side="left", fill="both", expand=True, **pad)
         cols = ("field", "type", "sheet", "cell", "sep")
         tv = ttk.Treeview(left, columns=cols, show="headings")
-        for c, label, w in (("field", t("Campo"), 140), ("type", t("Tipo"), 90),
+        for c, label, w in (("field", t("Campo"), 160), ("type", t("Tipo"), 90),
                             ("sheet", t("Foglio"), 120), ("cell", t("Cella"), 90),
                             ("sep", t("Separatore"), 90)):
             tv.heading(c, text=label, anchor="w")
-            tv.column(c, width=w, anchor="w")
+            tv.column(c, width=px(self.top, w), anchor="w")
         if not any(isinstance(v, dict) and v.get("type") == "joined_cell" for v in self._mapping.values()):
             tv.configure(displaycolumns=cols[:-1])  # il separatore serve solo alle celle unite
         vsb = ttk.Scrollbar(left, orient="vertical", command=tv.yview)
@@ -176,7 +176,7 @@ class MappingEditorDialog:
             letter = get_column_letter(i)
             self._preview_tv.heading(c, text=letter, anchor="w")
             longest = max((len(str(ws.cell(row=r, column=i).value or "")) for r in range(1, max_row + 1)), default=0)
-            self._preview_tv.column(c, width=max(80, min(260, 24 + longest * 8)), anchor="w", stretch=False)
+            self._preview_tv.column(c, width=px(self.top, max(80, min(260, 24 + longest * 8))), anchor="w", stretch=False)
         for r_idx in range(1, max_row + 1):
             values = [str(r_idx)]
             for c_idx in range(1, max_col + 1):

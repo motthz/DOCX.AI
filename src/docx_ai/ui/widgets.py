@@ -105,6 +105,11 @@ def autowrap(lbl: ctk.CTkLabel, limit: Optional[int] = None) -> ctk.CTkLabel:
                 state["w"] = w
                 width = w - 8 if limit is None else min(w - 8, limit)
                 inner.configure(wraplength=max(40, width))
+                box = lbl.master  # l'altezza e' cambiata: il riquadro che scorre deve rimisurarsi
+                while box is not None and not isinstance(box, FitScroll):
+                    box = box.master
+                if box is not None:
+                    box.fit()
         except Exception:  # noqa: BLE001
             pass
 
@@ -494,6 +499,9 @@ class FitScroll(ctk.CTkScrollableFrame):
             need = self.winfo_reqheight()
             if view <= 1:
                 return
+            # quando compare la barra CustomTkinter lasciava il contenuto alla larghezza di prima,
+            # e i testi allineati a destra finivano tagliati sotto la barra
+            self._parent_canvas.itemconfigure(self._create_window_id, width=self._parent_canvas.winfo_width())
             if self._stretch:
                 self._parent_canvas.itemconfigure(self._create_window_id, height=max(view, need))
             show = need > view

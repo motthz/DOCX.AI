@@ -120,6 +120,7 @@ class ReportPage(ctk.CTkFrame):
         side.grid(row=0, column=1, sticky="nsew", padx=(GAP // 2, 0))
         s = FitScroll(side.body)
         s.pack(fill="both", expand=True)
+        self._side_scroll = s
         label(s, t("Opzioni"), kind="h3").pack(anchor="w")
         st = self.win.settings
         self.use_refs = ctk.BooleanVar(value=True)
@@ -201,6 +202,7 @@ class ReportPage(ctk.CTkFrame):
                                           "Installa l'AI dal pulsante in alto."))
         else:
             self.ai_info.configure(text=t("AI locale pronta. I dati non lasciano questo PC."))
+        self._side_scroll.fit()
 
     def _text(self) -> str:
         txt = self.desc.get("1.0", "end").strip()
