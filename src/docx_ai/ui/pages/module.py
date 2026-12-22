@@ -192,7 +192,8 @@ class ModulePage(ctk.CTkFrame):
     def edit_mapping(self) -> None:
         mod = self.win.selected
         from ..mapping_editor_dialog import MappingEditorDialog
-        ok, new_map = MappingEditorDialog(self.win.root, mod.template_path, mod.mapping or {}, mod.schema).run()
+        ok, new_map = MappingEditorDialog(self.win.root, mod.template_path, mod.mapping or {}, mod.schema,
+                                          title=t("Celle Excel · {name}", name=mod.name)).run()
         if ok:
             v = self.win.mm.bump_version(mod.slug, new_mapping=new_map)
             self.win.refresh_modules(quiet=True)

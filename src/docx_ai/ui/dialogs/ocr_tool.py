@@ -6,13 +6,13 @@ import threading
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
-from typing import Any
+from typing import Any, List, Tuple
 
 import customtkinter as ctk
 
 from ..design import C, font
 from ..i18n import t
-from ..widgets import button, label
+from ..widgets import autowrap, button, label
 from .base import Dialog
 
 
@@ -51,11 +51,13 @@ class OcrDialog(Dialog):
         self.win = win
         top = ctk.CTkFrame(self.body, fg_color="transparent")
         top.pack(fill="x")
-        button(top, t("Scegli immagini o PDF…"), self.pick, kind="primary", icon_name="images").pack(side="left")
-        button(top, t("Lettura avanzata (scrittura a mano)…"), self.pick_advanced, icon_name="sparkles").pack(
-            side="left", padx=(8, 0))
-        self.status = label(top, "", muted=True)
-        self.status.pack(side="left", padx=10)
+        self._pickers = [
+            button(top, t("Scegli immagini o PDF…"), self.pick, kind="primary", icon_name="images"),
+            button(top, t("Lettura avanzata (scrittura a mano)…"), self.pick_advanced, icon_name="sparkles")]
+        self._pickers[0].pack(side="left")
+        self._pickers[1].pack(side="left", padx=(8, 0))
+        self.status = autowrap(label(top, "", muted=True, wraplength=300))
+        self.status.pack(side="left", fill="x", expand=True, padx=10)
         self.out = ctk.CTkTextbox(self.body, wrap="word", font=font("body"), border_width=1,
                                   border_color=C["border"])
         self.out.pack(fill="both", expand=True, pady=(10, 0))
@@ -68,20 +70,19 @@ class OcrDialog(Dialog):
         files = filedialog.askopenfilenames(parent=self, filetypes=[(t("Immagini e PDF"), "*.png *.jpg *.jpeg *.pdf")])
         if not files:
             return
-        self.status.configure(text=t("Riconoscimento in corso…"))
-        threading.Thread(target=self._work, args=([Path(f) for f in files],), daemon=True).start()
+        self._start(self._work, files, t("Riconoscimento in corso…"))
 
     def _work(self, files) -> None:
         loader = self.win.app.doc_loader
-        parts = []
+        parts: List[Tuple[str, str]] = []
         for f in files:
             try:
                 doc = loader.load_file(f, run_ocr=True)
                 text = getattr(doc, "full_text", "") or getattr(doc, "text", "")
             except Exception as exc:  # noqa: BLE001
                 text = t("[errore: {e}]", e=exc)
-            parts.append(f"=== {f.name} ===\n{text.strip()}\n")
-        self._ui(lambda: self._done("\n".join(parts)))
+            parts.append((f.name, text.strip()))
+        self._ui(lambda: self._done(parts))
 
     def _ui(self, fn) -> None:
         """Esegue nel thread dell'interfaccia, se la finestra e' ancora aperta."""
@@ -96,9 +97,22 @@ class OcrDialog(Dialog):
         except (tk.TclError, RuntimeError):
             pass
 
-    def _done(self, text: str, *, advanced: bool = False) -> None:
+    def _start(self, target, files, message: str) -> None:
+        self.status.configure(text=message)
+        for b in self._pickers:  # due letture insieme si sovrascrivevano il risultato
+            b.configure(state="disabled")
+        threading.Thread(target=target, args=([Path(f) for f in files],), daemon=True).start()
+
+    def _done(self, parts: List[Tuple[str, str]], *, advanced: bool = False) -> None:
+        for b in self._pickers:
+            b.configure(state="normal")
+        # file senza testo: prima compariva solo l'intestazione, con scritto "Completato"
+        text = "\n".join(f"=== {name} ===\n{body}\n" for name, body in parts if body)
+        empty = [name for name, body in parts if not body]
         msg = t("Completato")
-        if not advanced and _hard_to_read(text):
+        if empty:
+            msg = t("Nessun testo riconosciuto in: {f}", f=", ".join(empty))
+        elif not advanced and _hard_to_read(text):
             msg = t("Testo poco leggibile: per la scrittura a mano prova la «Lettura avanzata».")
         self.status.configure(text=msg)
         self.out.delete("1.0", "end")
@@ -117,13 +131,13 @@ class OcrDialog(Dialog):
         files = filedialog.askopenfilenames(parent=self, filetypes=[(t("Immagini e PDF"), "*.png *.jpg *.jpeg *.pdf")])
         if not files:
             return
-        self.status.configure(text=t("Lettura avanzata in corso: sulla CPU può richiedere qualche minuto a pagina…"))
-        threading.Thread(target=self._work_advanced, args=([Path(f) for f in files],), daemon=True).start()
+        self._start(self._work_advanced, files,
+                    t("Lettura avanzata in corso: sulla CPU può richiedere qualche minuto a pagina…"))
 
     def _work_advanced(self, files) -> None:
         import tempfile
         reader = self.win.ai.handwriting
-        parts = []
+        parts: List[Tuple[str, str]] = []
         tmp = Path(tempfile.mkdtemp(prefix="docx_ai_vision_"))
         try:
             for f in files:
@@ -138,11 +152,11 @@ class OcrDialog(Dialog):
                     text = "\n\n".join(texts)
                 except Exception as exc:  # noqa: BLE001
                     text = t("[errore: {e}]", e=exc)
-                parts.append(f"=== {f.name} ===\n{text.strip()}\n")
+                parts.append((f.name, text.strip()))
         finally:
             import shutil
             shutil.rmtree(tmp, ignore_errors=True)
-        self._ui(lambda: self._done("\n".join(parts), advanced=True))
+        self._ui(lambda: self._done(parts, advanced=True))
 
     def _need_text(self) -> bool:
         if self.out.get("1.0", "end").strip():

@@ -295,6 +295,10 @@ class Toasts:
 
     def show(self, message: str, kind: str = "info", *_legacy, action: Optional[Tuple[str, Callable]] = None,
              duration_ms: int = 4200) -> None:
+        # lo stesso avviso ripetuto (es. piu' opzioni cambiate di fila) sostituisce il precedente e
+        # non se ne vedono mai piu' di quattro: la pila copriva mezza finestra
+        for old in [x for x in self._stack if getattr(x, "message", None) == message] or self._stack[:-3]:
+            self._close(old)
         # con una finestra modale aperta i clic arrivano solo a lei e alle finestre figlie:
         # la notifica nasce da quella, altrimenti il suo pulsante ("Annulla") non rispondeva
         owner = self.root
@@ -308,6 +312,7 @@ class Toasts:
             top = ctk.CTkToplevel(owner)
         except tk.TclError:
             return
+        top.message = message  # type: ignore[attr-defined]
         top.overrideredirect(True)
         top.attributes("-topmost", True)
         try:
