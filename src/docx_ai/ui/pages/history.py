@@ -55,7 +55,7 @@ class HistoryPage(ctk.CTkFrame):
         self.module = ctk.CTkOptionMenu(f, values=[t("Tutti i moduli")], height=30,
                                         command=lambda v: (self._fill_fields(), self.reload()))
         self.module.grid(row=1, column=0, sticky="ew", pady=(8, 0), padx=(0, 6))
-        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=t("Dal gg/mm/aaaa"), width=116)
+        self.date_from = ctk.CTkEntry(f, height=30, placeholder_text=t("Dal gg/mm/aaaa"), width=128)
         self.date_from.grid(row=1, column=1, sticky="ew", pady=(8, 0), padx=(0, 6))
         self.date_to = ctk.CTkEntry(f, height=30, placeholder_text=t("Al gg/mm/aaaa"), width=110)
         self.date_to.grid(row=1, column=2, sticky="ew", pady=(8, 0), padx=(0, 6))
