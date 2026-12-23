@@ -11,7 +11,7 @@ import customtkinter as ctk
 from ...services import import_service
 from ..design import C
 from ..i18n import t
-from ..widgets import FitScroll, button, label
+from ..widgets import FitScroll, button, clear, label
 from .base import Dialog
 
 NONE = "—"
@@ -70,8 +70,7 @@ class TableImportDialog(Dialog):
         self._render()
 
     def _render(self) -> None:
-        for w in self.grid_box.winfo_children():
-            w.destroy()
+        clear(self.grid_box)
         assert self.table is not None
         self.menus.clear()
         mapping = import_service.suggest_mapping(self.table.headers, self.mod.schema or {})

@@ -12,7 +12,7 @@ from ...llm import field_semantics as fs
 from ..design import C, GAP, font
 from ..i18n import shown_hint, t
 from ..icons import icon
-from ..widgets import Card, Chip, EmptyState, autowrap, button, label, scrollable
+from ..widgets import Card, Chip, EmptyState, autowrap, button, clear, label, scrollable
 
 
 # tipi JSON dello schema mostrati con nomi comprensibili
@@ -58,8 +58,7 @@ class ModulePage(ctk.CTkFrame):
             self._shown_key = object()  # pagina nascosta: ridisegna alla prossima apertura
             return
         self._shown_key = self._state_key()
-        for w in self.page.winfo_children():
-            w.destroy()
+        clear(self.page)
         mod = self.win.selected
         slug = mod.slug if mod else ""
         if slug != self._shown_slug:  # altro modulo: dall'inizio, non a meta' dove si era rimasti
@@ -129,7 +128,7 @@ class ModulePage(ctk.CTkFrame):
             kind = t("elenco") if (spec or {}).get("enum") else t("data") if sem == "date" else \
                 t("ora") if sem == "time" else t(TYPE_LABELS.get(str(typ), str(typ)))
             Chip(r, kind + (" · " + t("obbligatorio") if name in req else ""), "neutral").pack(
-                side="right", padx=(8, 0), anchor="n")  # prima del nome: se e' lungo va a capo il nome
+                side="right", padx=(8, 0), pady=(2, 0), anchor="n")  # prima del nome: se e' lungo va a capo il nome
             autowrap(label(r, (spec or {}).get("title") or name.replace("_", " ").capitalize(), kind="body_b")).pack(
                 side="left", fill="x", expand=True)
             if (spec or {}).get("description"):

@@ -326,6 +326,24 @@ class WindowTests(unittest.TestCase):
         chip.set("Verbale", "info")
         self.assertEqual(chip.cget("text"), " Verbale ")
 
+    def test_scrolled_list_shows_shorter_content(self):
+        """Elenco scorso in basso e ricerca senza risultati: il messaggio restava fuori vista."""
+        import customtkinter as ctk
+        from docx_ai.ui.widgets import FitScroll, clear
+        self.root.geometry("300x200")
+        box = FitScroll(self.root, stretch=False)
+        box.pack(fill="both", expand=True)
+        for i in range(30):
+            ctk.CTkLabel(box, text=str(i)).pack()
+        self._pump(0.3)
+        box.show_end()
+        self._pump(0.1)
+        self.assertGreater(box._parent_canvas.canvasy(0), 100)
+        clear(box)
+        ctk.CTkLabel(box, text="nessun risultato").pack()
+        self._pump(0.3)
+        self.assertEqual(box._parent_canvas.canvasy(0), 0)
+
     def test_repeated_notice_is_shown_once(self):
         from docx_ai.ui.widgets import Toasts
         toasts = Toasts(self.root)

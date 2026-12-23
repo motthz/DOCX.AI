@@ -18,7 +18,7 @@ from ...module_manager import LoadedModule
 from ..design import C, GAP, font
 from ..i18n import shown_decimal, t
 from ..icons import icon
-from ..widgets import Card, Chip, FitScroll, Stepper, autowrap, button, label, section, separator
+from ..widgets import Card, Chip, FitScroll, Stepper, autowrap, button, clear, label, section, separator
 
 LOG = logging.getLogger(__name__)
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
@@ -259,8 +259,7 @@ class ReportPage(ctk.CTkFrame):
         self._render_docs()
 
     def _render_docs(self) -> None:
-        for w in self.docs_list.winfo_children():
-            w.destroy()
+        clear(self.docs_list)
         if not self.doc_files:
             autowrap(label(self.docs_list,
                            t("Nessun documento: aggiungi file, tabelle o scansioni da cui leggere i dati."),
@@ -303,8 +302,7 @@ class ReportPage(ctk.CTkFrame):
         self._render_photos()
 
     def _render_photos(self) -> None:
-        for w in self.photo_strip.winfo_children():
-            w.destroy()
+        clear(self.photo_strip)
         self._thumbs.clear()
         if not self.photos:
             # il riquadro delle anteprime non si rimpicciolisce da solo quando si svuota

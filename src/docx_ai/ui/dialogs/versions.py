@@ -11,7 +11,7 @@ import customtkinter as ctk
 from ...numformat import format_number, format_when
 from ..design import C, font
 from ..i18n import current_language, t
-from ..widgets import FitScroll, button, label
+from ..widgets import FitScroll, button, clear, label
 from .base import Dialog
 
 
@@ -77,8 +77,7 @@ class VersionsDialog(Dialog):
         self.selected = v
         for b, vv in self._buttons:
             b.configure(fg_color=C["selection"] if vv is v else "transparent")
-        for w in self.diff.winfo_children():
-            w.destroy()
+        clear(self.diff)
         data = json.loads(v["data_json"])
         keys = list(dict.fromkeys(list(data) + list(self.current)))
         changed = [k for k in keys if _fmt(data.get(k)) != _fmt(self.current.get(k))]

@@ -30,6 +30,8 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
 - **Compila**: il nome lungo del modulo si accorcia con "…" invece di essere tagliato ai lati; nella scheda *Modulo* va a
   capo e la versione resta visibile. La scheda *Modulo* riparte dall'inizio quando si sceglie un altro
   modulo e i nomi lunghi dei campi non tagliano più il tipo.
+- **Elenchi**: se erano scorsi in basso, una ricerca senza risultati lasciava un riquadro vuoto invece del
+  messaggio.
 - **Dimensione del testo**: ingrandisce anche le fonti nella revisione, la guida, i suggerimenti e la vista
   semplificata dei moduli, che restavano al 100%.
 - **Riepilogo Excel** dei documenti con date leggibili e nella lingua scelta.
