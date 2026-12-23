@@ -36,6 +36,8 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
 - **Tour al primo avvio**: il riquadro sfarfallava e poteva restare senza testo per qualche secondo.
 - **Creazione documento** con testo all'80-90%: l'anteprima non è più tagliata in basso.
 - **Testo sotto il 100%**: tornano le cornici di campi e riquadri e le linee di separazione, che sparivano.
+- **Selettori** (es. "Scrivi le informazioni / Da documenti"): via la riga grigia che restava a destra e sotto
+  con il testo ingrandito o ridotto.
 - **Editor visuale**: le tessere dei campi non sono più tagliate sul lato destro.
 - **Dimensione del testo**: ingrandisce anche le fonti nella revisione, la guida, i suggerimenti e la vista
   semplificata dei moduli, che restavano al 100%.
