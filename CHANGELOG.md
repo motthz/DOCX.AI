@@ -34,6 +34,7 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
 - **Elenchi**: se erano scorsi in basso, una ricerca senza risultati lasciava un riquadro vuoto invece del
   messaggio.
 - **Tour al primo avvio**: il riquadro sfarfallava e poteva restare senza testo per qualche secondo.
+- **Creazione documento** con testo all'80-90%: l'anteprima non è più tagliata in basso.
 - **Dimensione del testo**: ingrandisce anche le fonti nella revisione, la guida, i suggerimenti e la vista
   semplificata dei moduli, che restavano al 100%.
 - **Riepilogo Excel** dei documenti con date leggibili e nella lingua scelta.
