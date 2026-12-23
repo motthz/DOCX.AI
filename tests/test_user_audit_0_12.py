@@ -369,6 +369,12 @@ class WindowTests(unittest.TestCase):
             self.assertEqual(show.call_count, 1)
         tour.end()
 
+    def test_suggested_name_keeps_its_brackets(self):
+        from docx_ai.template_tools import suggest_label
+        for text, name in (("Importo stimato (€)", "Importo stimato (€)"), ("(Firma)", "Firma"), ("Luogo (", "Luogo"),
+                           ("[Data]:", "Data"), ("Nome:", "Nome"), ("Totale) ", "Totale"), ("( ) Sì", "Sì"), ("()", "")):
+            self.assertEqual(suggest_label(text), name, text)
+
     def test_repeated_notice_is_shown_once(self):
         from docx_ai.ui.widgets import Toasts
         toasts = Toasts(self.root)
