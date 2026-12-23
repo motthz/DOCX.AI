@@ -26,7 +26,8 @@ scuro, in italiano e in inglese, testo da 80% a 130%.
 - **Revisione**: le date si leggono e si scrivono gg/mm/aaaa e una data inesistente viene segnalata; i
   valori scritti a mano non risultano più "da verificare"; una sola domanda prima di approvare.
 - **Editor visuale**: in rari casi il tipo di un campo diventava *Elenco* da solo, per un timer di un
-  pannello già chiuso che eseguiva la voce di un altro menu.
+  pannello già chiuso che eseguiva la voce di un altro menu. Il nome proposto non perde più la parentesi
+  finale ("Importo stimato (€)").
 - **Compila**: il nome lungo del modulo si accorcia con "…" invece di essere tagliato ai lati; nella scheda *Modulo* va a
   capo e la versione resta visibile. La scheda *Modulo* riparte dall'inizio quando si sceglie un altro
   modulo e i nomi lunghi dei campi non tagliano più il tipo.

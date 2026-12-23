@@ -149,10 +149,19 @@ def suggest_label(before: str) -> str:
     text = BLANK_RE.sub(" ", PLACEHOLDER_RE.sub(" ", before or ""))
     # l'etichetta e' l'ultima frase prima del punto di inserimento
     text = re.split(r"[.;!?\n\t|]|\s{3,}", text.rstrip(" :_-–—=\t"))[-1]
-    text = re.sub(r"\s+", " ", text).strip(" :_-–—=()[]")
+    text = re.sub(r"\s+", " ", re.sub(r"\(\s*\)|\[\s*\]", " ", text)).strip(" :_-–—=")
     words = text.split(" ")
     if len(words) > 5:
         text = " ".join(words[-5:])
+    # le parentesi spaiate o attorno a tutto il testo si tolgono; "Importo (€)" resta intero
+    for left, right in ("()", "[]"):
+        if text.startswith(left) and text.find(right) in (-1, len(text) - 1):
+            text = text[1:].removesuffix(right)
+        if text.count(left) > text.count(right):
+            text = text[:text.rindex(left)] + text[text.rindex(left) + 1:]
+        elif text.count(right) > text.count(left):
+            text = text[:text.index(right)] + text[text.index(right) + 1:]
+    text = re.sub(r"\s+", " ", text).strip(" :_-–—=")
     return text[:60].strip()
 
 
