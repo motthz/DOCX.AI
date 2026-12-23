@@ -66,7 +66,7 @@ def read_table(path: Path) -> Table:
         except csv.Error:
             dialect = csv.excel
             dialect.delimiter = ";" if text.count(";") > text.count(",") else ","
-        values = [row for row in csv.reader(io.StringIO(text, newline=""), dialect)]
+        values = [row for row in csv.reader(io.StringIO(text, newline=None), dialect)]
     values = [v for v in values if any(c not in (None, "") for c in v)]
     if not values:
         return Table([])

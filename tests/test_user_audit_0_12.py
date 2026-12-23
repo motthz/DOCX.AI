@@ -135,12 +135,15 @@ class ImportTableTests(TmpCase):
     def test_quoted_newlines_and_repeated_headers(self):
         from docx_ai.services.import_service import _convert, read_table
         p = self.tmp / "t.csv"
-        p.write_text('Cliente;Note;Note;Importo\nACME;"prima riga\nseconda riga";altro;"1.234,50"\n', encoding="utf-8")
-        table = read_table(p)
-        self.assertEqual(table.headers, ["Cliente", "Note", "Note (2)", "Importo"])
-        self.assertEqual(len(table.rows), 1)
-        self.assertEqual(table.rows[0][1], "prima riga\nseconda riga")
-        self.assertEqual(_convert(table.rows[0][3], {"type": "number"}), 1234.5)
+        text = 'Cliente;Note;Note;Importo\nACME;"prima riga\nseconda riga";altro;"1.234,50"\n'
+        for eol in ("\n", "\r\n"):  # i CSV creati su Windows hanno \r\n anche dentro le celle
+            with self.subTest(eol=eol):
+                p.write_bytes(text.replace("\n", eol).encode("utf-8"))
+                table = read_table(p)
+                self.assertEqual(table.headers, ["Cliente", "Note", "Note (2)", "Importo"])
+                self.assertEqual(len(table.rows), 1)
+                self.assertEqual(table.rows[0][1], "prima riga\nseconda riga")
+                self.assertEqual(_convert(table.rows[0][3], {"type": "number"}), 1234.5)
 
 
 def _pdf_text(path: Path) -> str:
