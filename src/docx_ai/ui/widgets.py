@@ -516,6 +516,11 @@ class FitScroll(ctk.CTkScrollableFrame):
         self._parent_canvas.bind("<Map>", lambda e: self.fit(), add="+")
         self.bind("<Configure>", lambda e: self.fit(), add="+")
 
+    def _create_grid(self) -> None:
+        super()._create_grid()
+        if self._parent_frame.cget("border_width"):  # la barra copriva la cornice destra del riquadro
+            self._scrollbar.grid_configure(padx=(0, round(self._apply_widget_scaling(4))))
+
     def fit(self) -> None:
         """Da richiamare quando il contenuto cambia altezza."""
         if self._fit_job is None:
