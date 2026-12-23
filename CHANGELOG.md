@@ -6,6 +6,8 @@ fonte: `src/docx_ai/__init__.py`.
 
 ## [Non rilasciato]
 
+## [0.12.0] - 2026-12-23
+
 Audit completo dell'interfaccia usata come un utente: ogni pagina, finestra e menu, con tema chiaro e
 scuro, in italiano e in inglese, testo da 80% a 130%.
 
