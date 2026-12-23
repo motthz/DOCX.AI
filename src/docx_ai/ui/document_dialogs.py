@@ -149,7 +149,7 @@ class _BackgroundWorker(tk.Toplevel):
 def _rows(win: tk.Misc, normal: int, small: int) -> int:
     """Righe minime di un riquadro: sugli schermi bassi (1280x720, o 1920x1080 al 150%) meno,
     o la parte in fondo alla finestra restava tagliata."""
-    return small if win.winfo_screenheight() < px(win, 760) else normal
+    return small if win.winfo_screenheight() < px(win, 820) else normal
 
 
 class _ToolWindow(tk.Toplevel):
@@ -236,7 +236,7 @@ class DocumentCreationDialog(_ToolWindow):
                  rules_manager: RulesManager,
                  output_dir_root: Path,
                  modules: Optional[ModuleManager] = None):
-        super().__init__(master, t("Creazione documento") + " — DOCX.AI", (900, 680), (820, 600))
+        super().__init__(master, t("Creazione documento") + " — DOCX.AI", (900, 740), (820, 600))
         self.generator = generator
         self.rules_manager = rules_manager
         self.output_dir_root = output_dir_root
