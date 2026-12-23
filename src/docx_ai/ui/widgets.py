@@ -547,6 +547,17 @@ class FitScroll(ctk.CTkScrollableFrame):
             pass
 
 
+def clear(box: tk.Misc) -> None:
+    """Svuota un riquadro prima di riempirlo di nuovo. Se era scorso in basso e il nuovo contenuto e'
+    piu' corto, Tk non lo ridisegna e resta un vuoto: il riquadro che scorre va rimisurato."""
+    for w in box.winfo_children():
+        w.destroy()
+    while box is not None and not isinstance(box, FitScroll):
+        box = box.master  # type: ignore[assignment]
+    if box is not None:
+        box.fit()
+
+
 def separator(parent) -> ctk.CTkFrame:
     return ctk.CTkFrame(parent, height=1, fg_color=C["border"])
 
@@ -561,4 +572,4 @@ def section(parent, heading: str, sub: str = "") -> ctk.CTkFrame:
 
 
 __all__ = ["button", "Card", "title", "label", "Chip", "StatCard", "EmptyState", "TabBar", "Stepper",
-           "Toasts", "scrollable", "FitScroll", "separator", "section", "t", "GAP", "PAD"]
+           "Toasts", "scrollable", "FitScroll", "clear", "separator", "section", "t", "GAP", "PAD"]

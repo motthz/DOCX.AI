@@ -35,7 +35,7 @@ from ..design import C, canvas_font, col, font, tk_font, user_scale
 from ..dnd import DragController
 from ..i18n import t
 from ..icons import icon
-from ..widgets import Chip, FitScroll, button, label
+from ..widgets import Chip, FitScroll, button, clear, label
 from .base import Dialog
 
 LOG = logging.getLogger(__name__)
@@ -232,8 +232,7 @@ class _VisualEditor(Dialog):
         return {}
 
     def render_fields(self) -> None:
-        for w in self.fields_box.winfo_children():
-            w.destroy()
+        clear(self.fields_box)
         used = self.placements()
         props = self.schema.get("properties", {})
         if not props:
@@ -317,8 +316,7 @@ class _VisualEditor(Dialog):
         pass
 
     def render_props(self) -> None:
-        for w in self.props.winfo_children():
-            w.destroy()
+        clear(self.props)
         self._props_apply = None
         p = self.props
         key = self.selected

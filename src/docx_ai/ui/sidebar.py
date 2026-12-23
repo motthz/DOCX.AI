@@ -12,7 +12,7 @@ from . import design
 from .design import C, font
 from .i18n import t
 from .icons import icon
-from .widgets import EmptyState, FitScroll, button
+from .widgets import EmptyState, FitScroll, button, clear
 
 
 class Sidebar(ctk.CTkFrame):
@@ -93,8 +93,7 @@ class Sidebar(ctk.CTkFrame):
         self._search_after = self.after(150, self.render)
 
     def render(self) -> None:
-        for w in self.listbox.winfo_children():
-            w.destroy()
+        clear(self.listbox)
         self._rows.clear()
         self._meta.clear()
         mods = self.win.modules
