@@ -71,22 +71,34 @@ _unique_command_names()
 def _keep_thin_lines() -> None:
     """Sotto il 100% CustomTkinter tronca 1 pixel a 0: sparivano cornici e separatori, e i campi di testo
     bianchi su bianco non si vedevano piu'."""
+    from customtkinter.windows.widgets.core_widget_classes import CTkBaseClass
     from customtkinter.windows.widgets.scaling import CTkScalingBaseClass
     scale = CTkScalingBaseClass._apply_widget_scaling
     if getattr(scale, "_keeps_thin_lines", False):
         return
 
     def _apply_widget_scaling(self, value):
-        return scale(self, value) or (1 if value > 0 else 0)
+        size = scale(self, value) or (1 if value > 0 else 0)
+        # numeri interi: con i decimali le Canvas di Tk dipendono dalla virgola del sistema
+        return round(size) if abs(size - round(size)) < 1e-6 else size
+
+    def _update_dimensions_event(self, event):
+        # la misura convertita e riconvertita con i troncamenti veniva disegnata 1-3 pixel piu' piccola del
+        # vero: restava una riga grigia attorno ai selettori con il testo non al 100%
+        if (self._apply_widget_scaling(self._current_width) != event.width
+                or self._apply_widget_scaling(self._current_height) != event.height):
+            self._current_width = self._reverse_widget_scaling(float(event.width))
+            self._current_height = self._reverse_widget_scaling(float(event.height))
+            self._draw(no_color_updates=True)
 
     _apply_widget_scaling._keeps_thin_lines = True  # type: ignore[attr-defined]
     CTkScalingBaseClass._apply_widget_scaling = _apply_widget_scaling
+    CTkBaseClass._update_dimensions_event = _update_dimensions_event
     draw = ctk.CTkEntry._draw
 
     def _draw(self, no_color_updates=False):
         draw(self, no_color_updates)
-        # per gli arrotondamenti la cornice e' fino a 3 pixel piu' corta del campo: il testo ne
-        # copriva la riga inferiore
+        # la cornice ha sempre altezza pari: con un campo dispari il testo ne copriva la riga inferiore
         drawn = int(self._apply_widget_scaling(self._current_height)) // 2 * 2
         line = self._apply_widget_scaling(self._border_width)
         self._entry.grid_configure(pady=(line, max(self.winfo_height() - drawn, 1) + line))

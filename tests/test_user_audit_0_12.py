@@ -367,6 +367,22 @@ class WindowTests(unittest.TestCase):
                 self.assertLessEqual(text.winfo_y() + text.winfo_height(), line, (scale, height))
                 field.destroy()
 
+    def test_controls_are_drawn_at_their_real_size(self):
+        """Fuori dal 100% i controlli erano disegnati piu' piccoli del vero: riga grigia attorno ai selettori."""
+        import customtkinter as ctk
+        from docx_ai.ui.design import set_ui_scale
+        self.addCleanup(set_ui_scale, 1.0)
+        for scale in (0.8, 0.9, 1.0, 1.1, 1.3, 1.6):
+            set_ui_scale(scale)
+            choice = ctk.CTkSegmentedButton(self.root, values=["Scrivi le informazioni", "Da documenti"])
+            choice.pack()
+            self._pump(0.1)
+            for part in (choice, *choice._buttons_dict.values()):
+                size = (part._apply_widget_scaling(part._current_width), part._apply_widget_scaling(part._current_height))
+                self.assertEqual(size, (part.winfo_width(), part.winfo_height()), scale)
+                self.assertTrue(all(isinstance(n, int) for n in size), size)
+            choice.destroy()
+
     def test_tour_redraws_only_when_something_moves(self):
         """Al primo avvio il tour si ridisegnava a ogni controllo creato: riquadro senza testo."""
         import tkinter as tk
