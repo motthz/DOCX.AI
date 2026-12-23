@@ -186,7 +186,7 @@ class _VisualEditor(Dialog):
         left.grid(row=0, column=0, rowspan=2, sticky="nsew")
         left.rowconfigure(0, weight=1)
         left.columnconfigure(0, weight=1)
-        pal = FitScroll(left, stretch=False, width=240, fg_color=C["surface"], corner_radius=10, border_width=1,
+        pal = FitScroll(left, stretch=False, width=254, fg_color=C["surface"], corner_radius=10, border_width=1,
                                      border_color=C["border"])
         pal.grid(row=0, column=0, sticky="nsew")
         label(pal, t("1. Trascina un campo"), kind="h4").pack(anchor="w", padx=10, pady=(10, 0))
@@ -200,7 +200,8 @@ class _VisualEditor(Dialog):
             ctk.CTkLabel(tile, text="", image=icon(ic, 20, "primary"), width=34, height=34, corner_radius=8,
                          fg_color=C["primary_soft"]).pack(side="left", padx=6, pady=6)
             txt = ctk.CTkFrame(tile, fg_color="transparent")
-            txt.pack(side="left", fill="x", expand=True)
+            # il margine lascia visibili cornice e angoli della tessera
+            txt.pack(side="left", fill="x", expand=True, padx=(0, 8))
             ctk.CTkLabel(txt, text=t(name), font=font("body_b"), text_color=C["text"], anchor="w",
                          height=18).pack(fill="x")
             ctk.CTkLabel(txt, text=t(example), font=font("caption"), text_color=C["text_muted"], anchor="w",

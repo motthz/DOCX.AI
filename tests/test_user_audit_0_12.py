@@ -344,6 +344,29 @@ class WindowTests(unittest.TestCase):
         self._pump(0.3)
         self.assertEqual(box._parent_canvas.canvasy(0), 0)
 
+    def test_frames_keep_their_border_below_full_size(self):
+        """All'80-90% le cornici sparivano: i campi bianchi su bianco non si vedevano."""
+        import customtkinter as ctk
+        from docx_ai.ui.design import set_ui_scale
+        self.addCleanup(set_ui_scale, 1.0)
+        for scale in (0.8, 0.9, 1.0, 1.1, 1.3, 1.6):
+            set_ui_scale(scale)
+            box = ctk.CTkFrame(self.root, width=120, height=60, corner_radius=8, border_width=1)
+            box.pack()
+            self._pump(0.1)
+            self.assertTrue(box._canvas.find_withtag("border_parts"), scale)
+            box.destroy()
+            for height in range(28, 37):  # la riga inferiore non deve finire sotto il testo
+                field = ctk.CTkEntry(self.root, width=120, height=height, border_width=1)
+                field.pack()
+                self.root.update()
+                text = field._entry
+                canvas = field._canvas
+                line = max(canvas.coords(i)[3] for i in canvas.find_withtag("border_parts")
+                           if canvas.type(i) == "rectangle") - 1
+                self.assertLessEqual(text.winfo_y() + text.winfo_height(), line, (scale, height))
+                field.destroy()
+
     def test_tour_redraws_only_when_something_moves(self):
         """Al primo avvio il tour si ridisegnava a ogni controllo creato: riquadro senza testo."""
         import tkinter as tk
