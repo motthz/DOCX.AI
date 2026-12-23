@@ -20,6 +20,8 @@ class Tour:
         self.i = 0
         self.overlay: Optional[tk.Toplevel] = None
         self.box: Optional[ctk.CTkToplevel] = None
+        self._job: Optional[str] = None
+        self._drawn: Optional[Tuple[int, ...]] = None
         tb = win.tabbar._buttons
         self.steps: List[Tuple[Callable[[], tk.Misc], str, str]] = [
             (lambda: win.sidebar, t("I tuoi moduli"),
@@ -53,17 +55,31 @@ class Tour:
         self.show()
 
     def _follow(self, _e=None) -> None:
+        # <Configure> arriva per ogni controllo della finestra: al primo avvio, mentre si preparano le altre
+        # pagine, il tour si ridisegnava oltre mille volte e il riquadro sfarfallava o restava senza testo
+        if self._job is None and self.overlay is not None:
+            self._job = self.win.root.after(40, self._follow_now)
+
+    def _area(self) -> Tuple[int, ...]:
+        """Posizione della finestra e del controllo evidenziato."""
+        return tuple(n for w in (self.win.root, self.steps[self.i][0]())
+                     for n in (w.winfo_rootx(), w.winfo_rooty(), w.winfo_width(), w.winfo_height()))
+
+    def _follow_now(self) -> None:
+        self._job = None
         try:
             alive = self.overlay is not None and bool(self.overlay.winfo_exists())
         except tk.TclError:
             alive = False
         if alive:
-            self.show(reposition_only=True)
+            if self._area() != self._drawn:
+                self.show(reposition_only=True)
         elif self.overlay is not None:
             self.end()
 
     def show(self, reposition_only: bool = False) -> None:
         root = self.win.root
+        self._drawn = self._area()
         x, y, w, h = root.winfo_rootx(), root.winfo_rooty(), root.winfo_width(), root.winfo_height()
         assert self.overlay is not None
         self.overlay.geometry(f"{w}x{h}+{x}+{y}")
@@ -132,6 +148,9 @@ class Tour:
             self.win.root.unbind("<Configure>", self._bind_id)
         except (tk.TclError, AttributeError):
             pass
+        if self._job is not None:
+            self.win.root.after_cancel(self._job)
+            self._job = None
         for w in (self.box, self.overlay):
             try:
                 if w is not None:

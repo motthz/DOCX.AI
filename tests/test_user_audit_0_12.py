@@ -344,6 +344,31 @@ class WindowTests(unittest.TestCase):
         self._pump(0.3)
         self.assertEqual(box._parent_canvas.canvasy(0), 0)
 
+    def test_tour_redraws_only_when_something_moves(self):
+        """Al primo avvio il tour si ridisegnava a ogni controllo creato: riquadro senza testo."""
+        import tkinter as tk
+        from types import SimpleNamespace
+        from unittest import mock
+        from docx_ai.ui.tour import Tour
+        self.root.geometry("400x300")
+        side = tk.Frame(self.root, width=100, height=200)
+        side.pack(side="left")
+        self._pump(0.2)
+        win = SimpleNamespace(root=self.root, sidebar=side, _ai_btn=side, _theme_btn=side, settings=mock.Mock(),
+                              tabbar=SimpleNamespace(_buttons=dict.fromkeys(("report", "history", "settings"), side)))
+        tour = Tour(win)
+        tour.start()
+        self._pump(0.3)
+        with mock.patch.object(tour, "show", wraps=tour.show) as show:
+            for i in range(40):
+                tk.Label(self.root, text=str(i)).place(x=150, y=i * 5)
+            self._pump(0.3)
+            self.assertEqual(show.call_count, 0)
+            side.configure(width=140)
+            self._pump(0.3)
+            self.assertEqual(show.call_count, 1)
+        tour.end()
+
     def test_repeated_notice_is_shown_once(self):
         from docx_ai.ui.widgets import Toasts
         toasts = Toasts(self.root)
